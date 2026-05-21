@@ -1,0 +1,83 @@
+{
+  "name": "07 - Dashboard: Dados e Estatísticas",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "dashboard",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "get-dashboard",
+      "name": "GET /dashboard",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT (SELECT COUNT(*) FROM grupos WHERE status = 'em_andamento') AS grupos_ativos, (SELECT COUNT(*) FROM grupos WHERE status = 'encerrado') AS grupos_encerrados, (SELECT COUNT(*) FROM grupos WHERE status = 'aguardando') AS grupos_aguardando, (SELECT COUNT(*) FROM grupos) AS total_grupos, (SELECT COUNT(*) FROM grupo_participantes) AS total_participantes, (SELECT COUNT(*) FROM grupo_participantes WHERE NOT is_admin AND NOT is_super_admin) AS total_membros, (SELECT COUNT(*) FROM grupo_participantes WHERE is_admin OR is_super_admin) AS total_admins, (SELECT data_prevista FROM proxima_abertura ORDER BY calculado_em DESC LIMIT 1) AS proxima_abertura, (SELECT MAX(data_inicio) FROM grupos) AS ultimo_grupo_aberto, (SELECT COUNT(*) FROM envios_log WHERE status = 'enviado' AND enviado_em >= CURRENT_DATE) AS envios_hoje, (SELECT COUNT(*) FROM envios_log WHERE status = 'falha' AND enviado_em >= CURRENT_DATE) AS falhas_hoje",
+        "options": {}
+      },
+      "id": "buscar-stats",
+      "name": "Buscar Estatísticas",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [480, 300],
+      "credentials": { "postgres": { "name": "Supabase Postgres" } }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id_grupo, nome_grupo, status, total, total_membros, total_admins FROM v_participantes_por_grupo ORDER BY total DESC",
+        "options": {}
+      },
+      "id": "buscar-stats-por-grupo",
+      "name": "Buscar Stats Por Grupo",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [720, 300],
+      "credentials": { "postgres": { "name": "Supabase Postgres" } }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id_grupo, nome_grupo, status, data_inicio, data_fim, dia_atual, whatsapp_group_id, (SELECT COUNT(*) FROM grupo_participantes gp WHERE gp.id_grupo = g.id_grupo) AS total_participantes FROM grupos g ORDER BY criado_em DESC LIMIT 10",
+        "options": {}
+      },
+      "id": "buscar-grupos-recentes",
+      "name": "Buscar Grupos Recentes",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [960, 300],
+      "credentials": { "postgres": { "name": "Supabase Postgres" } }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, estatisticas: $('Buscar Estatísticas').item.json, grupos_recentes: $('Buscar Grupos Recentes').all().map(i => i.json), stats_por_grupo: $('Buscar Stats Por Grupo').all().map(i => i.json) }) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resposta-dashboard",
+      "name": "Resposta Dashboard",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1200, 300]
+    }
+  ],
+  "connections": {
+    "GET /dashboard": {
+      "main": [[{ "node": "Buscar Estatísticas", "type": "main", "index": 0 }]]
+    },
+    "Buscar Estatísticas": {      "main": [[{ "node": "Buscar Stats Por Grupo", "type": "main", "index": 0 }]]
+    },
+    "Buscar Stats Por Grupo": {      "main": [[{ "node": "Buscar Grupos Recentes", "type": "main", "index": 0 }]]
+    },
+    "Buscar Grupos Recentes": { "main": [[{ "node": "Resposta Dashboard", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "meta": {
+    "description": "Retorna todos os dados do dashboard: contagens de grupos, participantes, próxima abertura, envios do dia."
+  }
+}

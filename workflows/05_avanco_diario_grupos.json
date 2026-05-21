@@ -1,0 +1,189 @@
+{
+  "name": "05 - Avanço Diário do Dia do Grupo (Meia-noite)",
+  "nodes": [
+    {
+      "id": "cron-meia-noite",
+      "name": "Cron: Meia-noite",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 3 * * *"
+            }
+          ]
+        }
+      },
+      "notes": "Roda às 03:00 UTC = meia-noite de Brasília (UTC-3). Ajuste se o n8n estiver em outro fuso."
+    },
+    {
+      "id": "buscar-grupos-ativos",
+      "name": "Buscar Grupos em Andamento",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        480,
+        300
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id_grupo, dia_atual, data_inicio, data_fim FROM grupos WHERE status = 'em_andamento'",
+        "options": {}
+      }
+    },
+    {
+      "id": "incrementar-dia",
+      "name": "Incrementar Dia",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        720,
+        300
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE grupos SET dia_atual = dia_atual + 1 WHERE id_grupo = '{{ $json.id_grupo }}' AND status = 'em_andamento'",
+        "options": {}
+      }
+    },
+    {
+      "id": "encerrar-vencidos",
+      "name": "Encerrar Grupos Vencidos",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        960,
+        300
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE grupos SET status = 'encerrado' WHERE id_grupo = '{{ $('Buscar Grupos em Andamento').item.json.id_grupo }}' AND data_fim IS NOT NULL AND data_fim < CURRENT_DATE",
+        "options": {}
+      }
+    },
+    {
+      "id": "buscar-config",
+      "name": "Buscar Configuração de Dias",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1200,
+        300
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT dias_entre_grupos FROM configuracoes WHERE id = 1",
+        "options": {}
+      }
+    },
+    {
+      "id": "calcular-proxima",
+      "name": "Calcular Próxima Abertura",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1440,
+        300
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO proxima_abertura (id, data_prevista, calculado_em)\nSELECT 1,\n       (MAX(data_inicio) + ('{{ $json.dias_entre_grupos }} days')::interval)::date,\n       now()\nFROM grupos WHERE data_inicio IS NOT NULL\nON CONFLICT (id) DO UPDATE\n  SET data_prevista = EXCLUDED.data_prevista,\n      calculado_em  = now()",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Cron: Meia-noite": {
+      "main": [
+        [
+          {
+            "node": "Buscar Grupos em Andamento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Grupos em Andamento": {
+      "main": [
+        [
+          {
+            "node": "Incrementar Dia",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Incrementar Dia": {
+      "main": [
+        [
+          {
+            "node": "Encerrar Grupos Vencidos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Encerrar Grupos Vencidos": {
+      "main": [
+        [
+          {
+            "node": "Buscar Configuração de Dias",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Configuração de Dias": {
+      "main": [
+        [
+          {
+            "node": "Calcular Próxima Abertura",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "description": "Roda às 03:00 UTC (meia-noite de Brasília).\n\nPor grupo em andamento:\n1. Incrementa dia_atual + 1\n2. Encerra grupos com data_fim < hoje\n3. Recalcula proxima_abertura com base em MAX(data_inicio) + dias_entre_grupos"
+  }
+}

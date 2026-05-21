@@ -1,25 +1,22 @@
-// composables/usePopUpNovaMensagemNovo.js
-// Variante do pop-up que faz upload de arquivos para o bucket PlataformaCS antes de salvar.
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useBibliotecaMensagemNovo } from './useBibliotecaMensagemNovo';
 import { supabase } from './useSupabase';
 
 const { criarPacoteDeMensagens, atualizarPacoteMensagem } = useBibliotecaMensagemNovo();
 
-// --- Estado do Pop-up ---
 const isPopUpNovaMensagemOpen = ref(false);
 const messageName = ref('');
-const passos = ref([]); // começa vazio, o usuário adiciona os passos manualmente
+const passos = ref([]);
 const editingPacoteId = ref(null);
 const isEditando = computed(() => Boolean(editingPacoteId.value));
 
 function normalizarTexto(valor) {
-  return valor ? valor.replace(/\n/g, '\n') : '';
+  return valor ? valor.replace(/\\n/g, '\n') : '';
 }
 
 function resetFormulario() {
   messageName.value = '';
-  passos.value = []; // nenhum passo por padrão
+  passos.value = [];
   editingPacoteId.value = null;
 }
 
@@ -28,18 +25,12 @@ function abrirParaCriar() {
   isPopUpNovaMensagemOpen.value = true;
 }
 
-// garantir que ao abrir o pop-up (especialmente após edição) a lista de passos esteja limpa
-import { watch } from 'vue';
 watch(isPopUpNovaMensagemOpen, (val) => {
-  if (val && !isEditando.value) {
-    resetFormulario();
-  }
+  if (val && !isEditando.value) resetFormulario();
 });
 
 function abrirParaEditar(pacote) {
-  if (!pacote) {
-    return;
-  }
+  if (!pacote) return;
   editingPacoteId.value = pacote.id_mensagem;
   messageName.value = pacote.nome_mensagem || '';
 
@@ -47,27 +38,13 @@ function abrirParaEditar(pacote) {
     .slice()
     .sort((a, b) => (a.ordem || 0) - (b.ordem || 0))
     .map((passo) => {
-      const passoNormalizado = {
-        tipo_passo: passo.tipo_passo,
-        conteudo: normalizarTexto(passo.conteudo),
-      };
-
-      if (['video', 'imagem', 'documento', 'audio'].includes(passo.tipo_passo)) {
-        passoNormalizado.url = passo.url || '';
-      }
-
+      const p = { tipo_passo: passo.tipo_passo, conteudo: normalizarTexto(passo.conteudo) };
+      if (['video', 'imagem', 'documento', 'audio'].includes(passo.tipo_passo)) p.url = passo.url || '';
       if (passo.tipo_passo === 'enquete') {
-        const opcoes = Array.isArray(passo.poll_opcoes) && passo.poll_opcoes.length
-          ? passo.poll_opcoes
-          : [''];
-        passoNormalizado.poll_opcoes = opcoes.map((opcao) => normalizarTexto(opcao));
+        const opcoes = Array.isArray(passo.poll_opcoes) && passo.poll_opcoes.length ? passo.poll_opcoes : [''];
+        p.poll_opcoes = opcoes.map(normalizarTexto);
       }
-
-      if (!passoNormalizado.conteudo && passo.tipo_passo === 'texto') {
-        passoNormalizado.conteudo = '';
-      }
-
-      return passoNormalizado;
+      return p;
     });
 
   passos.value = passosNormalizados.length ? passosNormalizados : [{ tipo_passo: 'texto', conteudo: '' }];
@@ -79,115 +56,57 @@ function fecharPopUp() {
   resetFormulario();
 }
 
-// Funções da UI (mesmas do original)
 function adicionarPasso(tipo) {
   const novoPasso = { tipo_passo: tipo };
-  if (tipo === 'texto') {
-    novoPasso.conteudo = '';
-  }
-  if (['video', 'imagem'].includes(tipo)) {
-    novoPasso.file = null;
-    novoPasso.conteudo = '';
-  }
-  if (['documento', 'audio'].includes(tipo)) {
-    novoPasso.file = null;
-  }
-  if (tipo === 'enquete') {
-    novoPasso.conteudo = '';
-    novoPasso.poll_opcoes = [''];
-  }
+  if (tipo === 'texto') novoPasso.conteudo = '';
+  if (['video', 'imagem'].includes(tipo)) { novoPasso.file = null; novoPasso.conteudo = ''; }
+  if (['documento', 'audio'].includes(tipo)) novoPasso.file = null;
+  if (tipo === 'enquete') { novoPasso.conteudo = ''; novoPasso.poll_opcoes = ['']; }
   passos.value.push(novoPasso);
 }
 
-function removerPasso(index) {
-  // Permite remover qualquer passo (inclusive o último), voltando à tela de seleção
-  passos.value.splice(index, 1);
-}
-
+function removerPasso(index) { passos.value.splice(index, 1); }
 function adicionarOpcaoEnquete(passoIndex) {
-  if (!passos.value[passoIndex].poll_opcoes) {
-    passos.value[passoIndex].poll_opcoes = [''];
-  }
+  if (!passos.value[passoIndex].poll_opcoes) passos.value[passoIndex].poll_opcoes = [''];
   passos.value[passoIndex].poll_opcoes.push('');
 }
-
 function removerOpcaoEnquete(passoIndex, optionIndex) {
-  if (passos.value[passoIndex].poll_opcoes.length > 1) {
+  if (passos.value[passoIndex].poll_opcoes.length > 1)
     passos.value[passoIndex].poll_opcoes.splice(optionIndex, 1);
-  }
 }
 
-// upload helper
+// Upload para Supabase Storage via SDK
 async function uploadIfNeeded(passo, pacoteId) {
   if (!passo.file) return;
   const ext = passo.file.name.split('.').pop();
-  const fileName = `PlataformaCS/${pacoteId || 'temp'}/${Date.now()}_${Math.random().toString(36).slice(2)}.${ext}`;
-  const { error: upErr } = await supabase
-       .storage
-       .from('PlataformaCS')
-       .upload(fileName, passo.file);
-  if (upErr) throw upErr;
-  const { data: { publicUrl } } =
-        supabase.storage.from('PlataformaCS').getPublicUrl(fileName);
+  const fileName = `mensagens/${pacoteId || 'temp'}/${Date.now()}_${Math.random().toString(36).slice(2)}.${ext}`;
+  const { error } = await supabase.storage
+    .from('mensagens-midia')
+    .upload(fileName, passo.file, { upsert: true });
+  if (error) throw new Error('Erro no upload: ' + error.message);
+  const { data: { publicUrl } } = supabase.storage.from('mensagens-midia').getPublicUrl(fileName);
   passo.url = publicUrl;
   delete passo.file;
 }
 
-// Função de Salvar (com upload)
 async function submitMessage() {
-  if (!messageName.value) {
-    alert('Por favor, dê um "Código" (Nome) para este pacote.');
-    return;
-  }
+  if (!messageName.value) { alert('Dê um nome para este pacote.'); return; }
+  if (!passos.value || passos.value.length === 0) { alert('Adicione pelo menos um passo.'); return; }
 
-  if (!passos.value || passos.value.length === 0) {
-    alert('Adicione pelo menos um passo antes de salvar.');
-    return;
-  }
-
-  // validação adicional: cada passo deve conter algo significativo
-  const temConteudo = passos.value.some((p) => {
-    if (p.tipo_passo === 'texto') return p.conteudo && p.conteudo.trim() !== '';
-    if (['video','imagem','documento','audio'].includes(p.tipo_passo)) {
-      return ((p.url && p.url.trim() !== '') || p.file) && !p.error;
-    }
-    if (p.tipo_passo === 'enquete') {
-      return Array.isArray(p.poll_opcoes) && p.poll_opcoes.some(o => o && o.trim() !== '');
-    }
-    return false;
-  });
-  if (!temConteudo) {
-    alert('Preencha o conteúdo de pelo menos um passo antes de salvar.');
-    return;
-  }
-
-  const passosProcessados = passos.value.map((passo) => {
-    const passoModificado = { ...passo };
-    if (passoModificado.conteudo) {
-      passoModificado.conteudo = passoModificado.conteudo.replace(/\n/g, '\\n');
-    }
-    if (passoModificado.tipo_passo === 'enquete' && passoModificado.poll_opcoes) {
-      passoModificado.poll_opcoes = passoModificado.poll_opcoes.map((opcao) =>
-        opcao ? opcao.replace(/\n/g, '\\n') : opcao
-      );
-    }
-    return passoModificado;
+  const passosProcessados = passos.value.map((passo, index) => {
+    const p = { ...passo, ordem: index + 1 };
+    return p;
   });
 
   try {
-    // upload de arquivos antes de enviar:
-    for (const passo of passosProcessados) {
-      await uploadIfNeeded(passo, editingPacoteId.value || null);
-    }
-
+    for (const passo of passosProcessados) await uploadIfNeeded(passo, editingPacoteId.value || null);
     if (isEditando.value) {
       await atualizarPacoteMensagem(editingPacoteId.value, messageName.value, passosProcessados);
-      alert('Pacote de mensagens atualizado com sucesso!');
+      alert('Pacote atualizado com sucesso!');
     } else {
       await criarPacoteDeMensagens(messageName.value, passosProcessados);
-      alert('Pacote de mensagens salvo com sucesso!');
+      alert('Pacote salvo com sucesso!');
     }
-
     fecharPopUp();
   } catch (error) {
     console.error('Erro ao salvar o pacote:', error);

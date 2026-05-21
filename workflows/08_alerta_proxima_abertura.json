@@ -1,0 +1,96 @@
+{
+  "name": "08 - Alerta de Próxima Abertura de Grupo",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * *"
+            }
+          ]
+        }
+      },
+      "id": "cron-alerta",
+      "name": "Cron: 08h diário",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300],
+      "notes": "Roda todo dia às 08h. Verifica se amanhã ou hoje é a data prevista de abertura."
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT pa.data_prevista, c.dias_entre_grupos FROM proxima_abertura pa CROSS JOIN configuracoes c WHERE c.id = 1 ORDER BY pa.gerado_em DESC LIMIT 1",
+        "options": {}
+      },
+      "id": "buscar-proxima-data",
+      "name": "Buscar Próxima Data e Config",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [480, 300],
+      "credentials": { "postgres": { "name": "Supabase Postgres" } }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json[0] ? (new Date($json[0].data_prevista) - new Date()) / (1000*60*60*24) <= 3 : false }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "equal" }
+            }
+          ]
+        }
+      },
+      "id": "if-proxima-em-3-dias",
+      "name": "Próxima abertura em ≤ 3 dias?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [720, 300]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.N8N_WEBHOOK_ALERTA_URL }}",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "mensagem", "value": "=⚠️ Atenção! A próxima abertura de grupo está prevista para {{ $json[0].data_prevista }}. Prepare o novo grupo!" },
+            { "name": "data_prevista", "value": "={{ $json[0].data_prevista }}" },
+            { "name": "dias_entre_grupos", "value": "={{ $json[0].dias_entre_grupos }}" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "enviar-alerta",
+      "name": "Enviar Alerta (Webhook / WhatsApp)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [960, 180],
+      "notes": "Configure N8N_WEBHOOK_ALERTA_URL no .env para receber o alerta (pode ser um webhook do seu número pessoal via W-API)"
+    },
+    {
+      "parameters": {},
+      "id": "noop",
+      "name": "Sem alerta necessário",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [960, 420]
+    }
+  ],
+  "connections": {
+    "Cron: 08h diário": { "main": [[{ "node": "Buscar Próxima Data e Config", "type": "main", "index": 0 }]] },
+    "Buscar Próxima Data e Config": { "main": [[{ "node": "Próxima abertura em ≤ 3 dias?", "type": "main", "index": 0 }]] },
+    "Próxima abertura em ≤ 3 dias?": {
+      "main": [
+        [{ "node": "Enviar Alerta (Webhook / WhatsApp)", "type": "main", "index": 0 }],
+        [{ "node": "Sem alerta necessário", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "meta": {
+    "description": "Verifica diariamente se a próxima abertura de grupo está a 3 dias ou menos e envia alerta via webhook configurável."
+  }
+}

@@ -1,0 +1,313 @@
+{
+  "name": "12 - Admins Padrão CRUD",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "admins-padrao",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-list",
+      "name": "GET /admins-padrao",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM admins_padrao ORDER BY criado_em ASC",
+        "options": {}
+      },
+      "id": "db-list",
+      "name": "Listar Admins",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        480,
+        80
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, data: $('Listar Admins').all().map(i => i.json) }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "resp-list",
+      "name": "Resp: Lista",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "admins-padrao",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-criar",
+      "name": "POST /admins-padrao",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO admins_padrao (telefone, nome) VALUES ('{{ $json.body.telefone }}', '{{ $json.body.nome }}') ON CONFLICT (telefone) DO UPDATE SET nome = EXCLUDED.nome, ativo = true RETURNING *",
+        "options": {}
+      },
+      "id": "db-criar",
+      "name": "Criar Admin",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        480,
+        280
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, data: $json }) }}",
+        "options": {
+          "responseCode": 201
+        }
+      },
+      "id": "resp-criar",
+      "name": "Resp: Criado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "PUT",
+        "path": "admins-padrao/:id",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-upd",
+      "name": "PUT /admins-padrao/:id",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE admins_padrao SET ativo = {{ $json.body.ativo }}::boolean WHERE id = '{{ $json.params.id }}' RETURNING *",
+        "options": {}
+      },
+      "id": "db-upd",
+      "name": "Atualizar Admin",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        480,
+        480
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, data: $json }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "resp-upd",
+      "name": "Resp: Atualizado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "DELETE",
+        "path": "admins-padrao/:id",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-del",
+      "name": "DELETE /admins-padrao/:id",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        680
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "DELETE FROM admins_padrao WHERE id = '{{ $json.params.id }}'",
+        "options": {}
+      },
+      "id": "db-del",
+      "name": "Remover Admin",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        480,
+        680
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "resp-del",
+      "name": "Resp: Removido",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        680
+      ]
+    }
+  ],
+  "connections": {
+    "GET /admins-padrao": {
+      "main": [
+        [
+          {
+            "node": "Listar Admins",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Listar Admins": {
+      "main": [
+        [
+          {
+            "node": "Resp: Lista",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST /admins-padrao": {
+      "main": [
+        [
+          {
+            "node": "Criar Admin",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Criar Admin": {
+      "main": [
+        [
+          {
+            "node": "Resp: Criado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PUT /admins-padrao/:id": {
+      "main": [
+        [
+          {
+            "node": "Atualizar Admin",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Atualizar Admin": {
+      "main": [
+        [
+          {
+            "node": "Resp: Atualizado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DELETE /admins-padrao/:id": {
+      "main": [
+        [
+          {
+            "node": "Remover Admin",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remover Admin": {
+      "main": [
+        [
+          {
+            "node": "Resp: Removido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "description": "CRUD de admins padrão. Estes números são automaticamente promovidos a admin em todo grupo criado via workflow 06."
+  }
+}

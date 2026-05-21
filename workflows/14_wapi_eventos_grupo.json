@@ -1,0 +1,403 @@
+{
+  "name": "14 - W-API Eventos de Grupo em Tempo Real",
+  "nodes": [
+    {
+      "id": "wh-evento",
+      "name": "POST /wapi-evento/participante",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "wapi-evento/participante",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "code-identificar",
+      "name": "Identificar Evento Grupo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "// W-API envia o payload do webhook received neste endpoint\n// Detecta se é evento de participante (add/remove/promote/demote)\nconst body = $json.body || $json;\n\nconst action      = (body.action || body.data?.action || body.updateType || body.data?.updateType || '').toLowerCase();\nconst messageType = (body.messageType || body.type || body.data?.messageType || body.data?.type || '').toLowerCase();\nconst groupId     = body.groupId || body.phone || body.data?.groupId || body.data?.from || '';\nconst rawPhones   = body.participants || body.data?.participants || body.affectedParticipants || [];\n\nlet normalizedAction = '';\nif (action.includes('add')     || action === 'addparticipant')     normalizedAction = 'add';\nelse if (action.includes('remove')  || action === 'removeparticipant')  normalizedAction = 'remove';\nelse if (action.includes('promote') || action === 'promoteparticipant') normalizedAction = 'promote';\nelse if (action.includes('demote')  || action === 'demoteparticipant')  normalizedAction = 'demote';\n\nconst isParticipantEvent =\n  (messageType === 'notification' || messageType === 'groupnotification' || messageType === 'gp2') &&\n  normalizedAction !== '' &&\n  (groupId.includes('@g.us') || groupId.length > 10);\n\n  return [{ json: { processar: false, motivo: `tipo=${messageType} action=${action}` } }];\n}\n\nconst phones = rawPhones.map(p => {\n  const raw = typeof p === 'string' ? p : (p.phone || p.id || String(p));\n  return raw.replace(/@s\\.whatsapp\\.net/g, '').replace(/@g\\.us/g, '').replace(/[^0-9]/g, '');\n}).filter(p => p.length > 5);\n\nconst groupIdClean = groupId.replace(/@g\\.us/g, '').replace(/[^0-9\\-_]/g, '');\n\nreturn [{ json: { processar: true, action: normalizedAction, groupIdClean, groupIdFull: groupId, phones, instanceId: body.instanceId || '' } }];"
+      }
+    },
+    {
+      "id": "if-processar",
+      "name": "É Evento de Participante?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        760,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond1",
+              "leftValue": "={{ $json.processar }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "db-buscar-grupo",
+      "name": "Buscar id_grupo no DB",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1020,
+        200
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id_grupo FROM grupos WHERE whatsapp_group_id LIKE '%{{ $json.groupIdClean }}%' LIMIT 1",
+        "options": {}
+      }
+    },
+    {
+      "id": "code-gerar-sql",
+      "name": "Gerar SQL do Evento",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1280,
+        200
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const evt     = $('Identificar Evento Grupo').item.json;\nconst action  = evt.action;\nconst phones  = evt.phones || [];\nconst row     = Array.isArray($json) ? $json[0] : $json;\nconst id_grupo = row?.id_grupo;\n\n  return [{ json: { sql: 'SELECT 1', action, id_grupo: null } }];\n}\n\nconst now = new Date().toISOString();\nlet sql = '';\n\nif (action === 'add') {\n  const vals = phones.map(t => `('${id_grupo}','${t}','',FALSE,FALSE,'${t}','${now}')`).join(',');\n  sql = `INSERT INTO grupo_participantes (id_grupo,telefone,nome,is_admin,is_super_admin,wapi_id,sincronizado_em)\\nVALUES ${vals}\\nON CONFLICT (id_grupo,telefone) DO UPDATE SET\\n  wapi_id=EXCLUDED.wapi_id, sincronizado_em=EXCLUDED.sincronizado_em`;\n} else if (action === 'remove') {\n  const inList = phones.map(t => `'${t}'`).join(',');\n  sql = `DELETE FROM grupo_participantes WHERE id_grupo='${id_grupo}' AND wapi_id IN (${inList})`;\n} else if (action === 'promote') {\n  const inList = phones.map(t => `'${t}'`).join(',');\n  sql = `UPDATE grupo_participantes SET is_admin=TRUE, sincronizado_em='${now}' WHERE id_grupo='${id_grupo}' AND wapi_id IN (${inList})`;\n} else if (action === 'demote') {\n  const inList = phones.map(t => `'${t}'`).join(',');\n  sql = `UPDATE grupo_participantes SET is_admin=FALSE, sincronizado_em='${now}' WHERE id_grupo='${id_grupo}' AND wapi_id IN (${inList})`;\n}\n\nreturn [{ json: { sql, action, id_grupo, phones } }];"
+      }
+    },
+    {
+      "id": "db-executar-sql",
+      "name": "Executar SQL Participante",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1540,
+        200
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "resp-ok",
+      "name": "Resp: OK Evento",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1800,
+        200
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "resp-ignorado",
+      "name": "Resp: OK Ignorado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1020,
+        400
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, ignored: true }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "wh-instancia",
+      "name": "POST /wapi-evento/instancia",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        600
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "wapi-evento/instancia",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "code-instancia",
+      "name": "Processar Status Instância",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        600
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const body = $json.body || $json;\nconst instanceId = body.instanceId || body.instance_id || body.data?.instanceId || '';\nconst eventType  = (body.event || body.type || body.status || body.data?.event || '').toLowerCase();\n\nlet novoStatus = '';\nelse if (eventType.includes('disconnect') || eventType.includes('logout')) novoStatus = 'desconectada';\n\n  return [{ json: { processar: false, motivo: `event=${eventType} instanceId=${instanceId}` } }];\n}\n\nreturn [{ json: { processar: true, instanceId, novoStatus } }];"
+      }
+    },
+    {
+      "id": "if-instancia",
+      "name": "É Evento de Instância?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        760,
+        600
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-inst",
+              "leftValue": "={{ $json.processar }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "db-update-instancia",
+      "name": "Atualizar Status Instância",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1020,
+        500
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE instancias SET status = '{{ $json.novoStatus }}', ultima_conexao = now() WHERE instance_id = '{{ $json.instanceId }}'",
+        "options": {}
+      }
+    },
+    {
+      "id": "resp-ok-instancia",
+      "name": "Resp: OK Status",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1280,
+        500
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, status: $('Processar Status Instância').item.json.novoStatus }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "resp-ignorado-instancia",
+      "name": "Resp: Ignorado Instância",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1020,
+        700
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, ignored: true }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    }
+  ],
+  "connections": {
+    "POST /wapi-evento/participante": {
+      "main": [
+        [
+          {
+            "node": "Identificar Evento Grupo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Identificar Evento Grupo": {
+      "main": [
+        [
+          {
+            "node": "É Evento de Participante?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "É Evento de Participante?": {
+      "main": [
+        [
+          {
+            "node": "Buscar id_grupo no DB",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resp: OK Ignorado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar id_grupo no DB": {
+      "main": [
+        [
+          {
+            "node": "Gerar SQL do Evento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gerar SQL do Evento": {
+      "main": [
+        [
+          {
+            "node": "Executar SQL Participante",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Executar SQL Participante": {
+      "main": [
+        [
+          {
+            "node": "Resp: OK Evento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST /wapi-evento/instancia": {
+      "main": [
+        [
+          {
+            "node": "Processar Status Instância",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Processar Status Instância": {
+      "main": [
+        [
+          {
+            "node": "É Evento de Instância?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "É Evento de Instância?": {
+      "main": [
+        [
+          {
+            "node": "Atualizar Status Instância",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resp: Ignorado Instância",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Atualizar Status Instância": {
+      "main": [
+        [
+          {
+            "node": "Resp: OK Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "description": "Recebe eventos em tempo real do W-API.\n\nChain 1 — Participantes:\nPOST /wapi-evento/participante\nEventos: add → INSERT | remove → DELETE | promote → is_admin=TRUE | demote → is_admin=FALSE\n\nChain 2 — Status da Instância:\nPOST /wapi-evento/instancia\nAtualiza instancias.status = conectada|desconectada e ultima_conexao = now()"
+  }
+}

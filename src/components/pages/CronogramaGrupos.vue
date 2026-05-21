@@ -20,7 +20,7 @@ function toggleDetalhes(agendamentoId) {
 }
 
 async function handleDelete(item) {
-  const confirmado = confirm(`Deseja excluir o agendamento do ${item.dia_do_desafio === -1 ? 'dia de preparação' : 'Dia ' + item.dia_do_desafio}?`);
+  const confirmado = confirm(`Deseja excluir o agendamento do Dia ${item.dia_do_desafio}?`);
   if (!confirmado) {
     return;
   }

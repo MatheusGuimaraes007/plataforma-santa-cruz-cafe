@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
-const supabaseKey = import.meta.env.VITE_SUPABASE_KEY
+const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY
 const supabaseUrlCC = import.meta.env.VITE_SUPABASE_URL_CC
 const supabaseKeyCC = import.meta.env.VITE_SUPABASE_KEY_CC
 
@@ -10,4 +10,4 @@ if (!supabaseUrl) {
 }
 
 export const supabase = createClient(supabaseUrl, supabaseKey)
-export const supabaseCC = createClient(supabaseUrlCC, supabaseKeyCC)
+export const supabaseCC = supabaseUrlCC && supabaseKeyCC ? createClient(supabaseUrlCC, supabaseKeyCC) : null

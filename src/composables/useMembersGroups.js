@@ -1,5 +1,5 @@
 import { ref } from "vue";
-import { supabase } from "./useSupabase";
+import { api } from "./useApi";
 
 export function useMembersGroups() {
   const leadsFreeCleaning = ref([]);

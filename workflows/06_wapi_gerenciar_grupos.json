@@ -1,0 +1,1152 @@
+{
+  "name": "06 - W-API Gerenciar Grupos",
+  "nodes": [
+    {
+      "id": "wh-criar",
+      "name": "POST /whatsapp/criar-grupo",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "whatsapp/criar-grupo",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "db-tok-admins",
+      "name": "Buscar Token e Admins Padrão",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        500,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT COALESCE(i.token, c.wapi_token) AS auth_token, COALESCE(ARRAY_AGG(ap.telefone ORDER BY ap.criado_em) FILTER (WHERE ap.ativo = true), ARRAY[]::text[]) AS admins_padrao_phones FROM instancias i CROSS JOIN configuracoes c LEFT JOIN admins_padrao ap ON ap.ativo = true WHERE i.instance_id = '{{ $json.body.instanceId }}' AND c.id = 1 GROUP BY i.token, c.wapi_token",
+        "options": {}
+      }
+    },
+    {
+      "id": "code-montar",
+      "name": "Montar Dados Criar Grupo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        760,
+        0
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const body = $('POST /whatsapp/criar-grupo').item.json.body;\nconst db = $json;\nconst parseArr = (arr) => {\n  if (!arr) return [];\n  if (Array.isArray(arr)) return arr.filter(Boolean).map(String);\n  if (typeof arr === 'string') return arr.replace(/[{}]/g,'').split(',').filter(Boolean).map(s => s.trim());\n  return [];\n};\nconst explicitAdmins  = parseArr(body.admins);\nconst defaultAdmins   = parseArr(db.admins_padrao_phones);\nconst allAdmins       = [...new Set([...explicitAdmins, ...defaultAdmins])];\nconst baseParticipants = parseArr(body.participantes);\nconst allParticipants  = [...new Set([...baseParticipants, ...allAdmins])];\nreturn [{ json: {\n  auth_token:        db.auth_token,\n  instanceId:        body.instanceId,\n  id_grupo:          body.id_grupo,\n  groupName:         body.nome_grupo,\n  allParticipants,\n  allAdmins,\n  profilePictureUrl: body.profilePictureUrl || ''\n}}];"
+      }
+    },
+    {
+      "id": "wapi-criar",
+      "name": "W-API: Criar Grupo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1020,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.w-api.app/v1/group/create-group",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Montar Dados Criar Grupo').item.json.auth_token }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "instanceId",
+              "value": "={{ $('Montar Dados Criar Grupo').item.json.instanceId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({ groupName: $('Montar Dados Criar Grupo').item.json.groupName, participants: $('Montar Dados Criar Grupo').item.json.allParticipants, profilePictureUrl: $('Montar Dados Criar Grupo').item.json.profilePictureUrl || undefined, autoInvite: true }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "db-salvar-grupo",
+      "name": "Salvar Grupo no DB",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1280,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE grupos SET whatsapp_group_id = '{{ $('W-API: Criar Grupo').item.json.group.id }}', invite_link = '{{ $('W-API: Criar Grupo').item.json.group.inviteLink }}' WHERE id_grupo = '{{ $('Montar Dados Criar Grupo').item.json.id_grupo }}' RETURNING id_grupo, whatsapp_group_id, invite_link",
+        "options": {}
+      }
+    },
+    {
+      "id": "if-admins",
+      "name": "Tem Admins?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "if-admins-c",
+              "leftValue": "={{ $('Montar Dados Criar Grupo').item.json.allAdmins.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "wapi-prom-admins",
+      "name": "W-API: Promover Admins",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1800,
+        -60
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.w-api.app/v1/group/add-admin",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Montar Dados Criar Grupo').item.json.auth_token }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "instanceId",
+              "value": "={{ $('Montar Dados Criar Grupo').item.json.instanceId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({ groupId: $('W-API: Criar Grupo').item.json.group.id, phones: $('Montar Dados Criar Grupo').item.json.allAdmins }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "resp-criar",
+      "name": "Resp: Grupo Criado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2060,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, group_id: $('Salvar Grupo no DB').item.json.whatsapp_group_id, invite_link: $('Salvar Grupo no DB').item.json.invite_link }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "wh-foto",
+      "name": "POST /whatsapp/foto-perfil",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        280
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "whatsapp/foto-perfil",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "db-tok-foto",
+      "name": "Buscar Token Foto",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        500,
+        280
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT COALESCE(i.token, c.wapi_token) AS auth_token FROM instancias i CROSS JOIN configuracoes c WHERE i.instance_id = '{{ $json.body.instanceId }}' AND c.id = 1",
+        "options": {}
+      }
+    },
+    {
+      "id": "wapi-foto",
+      "name": "W-API: Atualizar Foto",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        760,
+        280
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.w-api.app/v1/group/update-group-photo",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $json.auth_token }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "instanceId",
+              "value": "={{ $('POST /whatsapp/foto-perfil').item.json.body.instanceId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({ groupId: $('POST /whatsapp/foto-perfil').item.json.body.whatsapp_group_id, groupPhoto: $('POST /whatsapp/foto-perfil').item.json.body.foto_url }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "db-salvar-foto",
+      "name": "Salvar Foto DB",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1020,
+        280
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE grupos SET foto_perfil_url = '{{ $('POST /whatsapp/foto-perfil').item.json.body.foto_url }}' WHERE id = '{{ $('POST /whatsapp/foto-perfil').item.json.body.id_grupo }}'",
+        "options": {}
+      }
+    },
+    {
+      "id": "resp-foto",
+      "name": "Resp: Foto Atualizada",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1280,
+        280
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "wh-add",
+      "name": "POST /whatsapp/adicionar-participantes",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        560
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "whatsapp/adicionar-participantes",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "db-tok-add",
+      "name": "Buscar Token Add",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        500,
+        560
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT COALESCE(i.token, c.wapi_token) AS auth_token FROM instancias i CROSS JOIN configuracoes c WHERE i.instance_id = '{{ $json.body.instanceId }}' AND c.id = 1",
+        "options": {}
+      }
+    },
+    {
+      "id": "wapi-add",
+      "name": "W-API: Adicionar Participantes",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        760,
+        560
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.w-api.app/v1/group/add-participant",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $json.auth_token }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "instanceId",
+              "value": "={{ $('POST /whatsapp/adicionar-participantes').item.json.body.instanceId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({ groupId: $('POST /whatsapp/adicionar-participantes').item.json.body.whatsapp_group_id, phones: $('POST /whatsapp/adicionar-participantes').item.json.body.participantes, autoInvite: true }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "db-salvar-add",
+      "name": "Salvar Participantes DB",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1020,
+        560
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO grupo_participantes (id_grupo, telefone) SELECT '{{ $(\\'POST /whatsapp/adicionar-participantes\\').item.json.body.id_grupo }}', unnest('{{ $(\\'POST /whatsapp/adicionar-participantes\\').item.json.body.participantes }}'::text[]) ON CONFLICT DO NOTHING",
+        "options": {}
+      }
+    },
+    {
+      "id": "resp-add",
+      "name": "Resp: Participantes Adicionados",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1280,
+        560
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "wh-rem",
+      "name": "POST /whatsapp/remover-participante",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        840
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "whatsapp/remover-participante",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "db-tok-rem",
+      "name": "Buscar Token Remover",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        500,
+        840
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT COALESCE(i.token, c.wapi_token) AS auth_token FROM instancias i CROSS JOIN configuracoes c WHERE i.instance_id = '{{ $json.body.instanceId }}' AND c.id = 1",
+        "options": {}
+      }
+    },
+    {
+      "id": "wapi-rem",
+      "name": "W-API: Remover Participante",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        760,
+        840
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.w-api.app/v1/group/remove-participant",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $json.auth_token }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "instanceId",
+              "value": "={{ $('POST /whatsapp/remover-participante').item.json.body.instanceId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({ groupId: $('POST /whatsapp/remover-participante').item.json.body.whatsapp_group_id, phones: [$('POST /whatsapp/remover-participante').item.json.body.telefone] }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "db-remover",
+      "name": "Remover Participante DB",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1020,
+        840
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "DELETE FROM grupo_participantes WHERE id_grupo = '{{ $(\\'POST /whatsapp/remover-participante\\').item.json.body.id_grupo }}' AND telefone = '{{ $(\\'POST /whatsapp/remover-participante\\').item.json.body.telefone }}'",
+        "options": {}
+      }
+    },
+    {
+      "id": "resp-rem",
+      "name": "Resp: Participante Removido",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1280,
+        840
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "wh-prom",
+      "name": "POST /whatsapp/promover-admin",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        1120
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "whatsapp/promover-admin",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "db-tok-prom",
+      "name": "Buscar Token Promover",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        500,
+        1120
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT COALESCE(i.token, c.wapi_token) AS auth_token FROM instancias i CROSS JOIN configuracoes c WHERE i.instance_id = '{{ $json.body.instanceId }}' AND c.id = 1",
+        "options": {}
+      }
+    },
+    {
+      "id": "wapi-garantir",
+      "name": "W-API: Garantir Participante",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        760,
+        1120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.w-api.app/v1/group/add-participant",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $json.auth_token }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "instanceId",
+              "value": "={{ $('POST /whatsapp/promover-admin').item.json.body.instanceId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({ groupId: $('POST /whatsapp/promover-admin').item.json.body.whatsapp_group_id, phones: $('POST /whatsapp/promover-admin').item.json.body.phones, autoInvite: true }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "wapi-prom",
+      "name": "W-API: Promover Admin",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1020,
+        1120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.w-api.app/v1/group/add-admin",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Buscar Token Promover').item.json.auth_token }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "instanceId",
+              "value": "={{ $('POST /whatsapp/promover-admin').item.json.body.instanceId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({ groupId: $('POST /whatsapp/promover-admin').item.json.body.whatsapp_group_id, phones: $('POST /whatsapp/promover-admin').item.json.body.phones }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "resp-prom",
+      "name": "Resp: Admin Promovido",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1280,
+        1120
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "wh-desprom",
+      "name": "POST /whatsapp/despromover-admin",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        1400
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "whatsapp/despromover-admin",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "db-tok-desprom",
+      "name": "Buscar Token Despromover",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        500,
+        1400
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT COALESCE(i.token, c.wapi_token) AS auth_token FROM instancias i CROSS JOIN configuracoes c WHERE i.instance_id = '{{ $json.body.instanceId }}' AND c.id = 1",
+        "options": {}
+      }
+    },
+    {
+      "id": "wapi-desprom",
+      "name": "W-API: Despromover Admin",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        760,
+        1400
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.w-api.app/v1/group/remove-admin",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $json.auth_token }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "instanceId",
+              "value": "={{ $('POST /whatsapp/despromover-admin').item.json.body.instanceId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({ groupId: $('POST /whatsapp/despromover-admin').item.json.body.whatsapp_group_id, phones: $('POST /whatsapp/despromover-admin').item.json.body.phones }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "resp-desprom",
+      "name": "Resp: Admin Despromovido",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1020,
+        1400
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "wh-link",
+      "name": "GET /whatsapp/link-grupo",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        1680
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "whatsapp/link-grupo",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "db-link",
+      "name": "Buscar Link DB",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        500,
+        1680
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT invite_link FROM grupos WHERE id_grupo = '{{ $json.query.id_grupo }}'",
+        "options": {}
+      }
+    },
+    {
+      "id": "resp-link",
+      "name": "Resp: Link Grupo",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        760,
+        1680
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, invite_link: $json.invite_link }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    }
+  ],
+  "connections": {
+    "POST /whatsapp/criar-grupo": {
+      "main": [
+        [
+          {
+            "node": "Buscar Token e Admins Padrão",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Token e Admins Padrão": {
+      "main": [
+        [
+          {
+            "node": "Montar Dados Criar Grupo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar Dados Criar Grupo": {
+      "main": [
+        [
+          {
+            "node": "W-API: Criar Grupo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "W-API: Criar Grupo": {
+      "main": [
+        [
+          {
+            "node": "Salvar Grupo no DB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Salvar Grupo no DB": {
+      "main": [
+        [
+          {
+            "node": "Tem Admins?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tem Admins?": {
+      "main": [
+        [
+          {
+            "node": "W-API: Promover Admins",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resp: Grupo Criado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "W-API: Promover Admins": {
+      "main": [
+        [
+          {
+            "node": "Resp: Grupo Criado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST /whatsapp/foto-perfil": {
+      "main": [
+        [
+          {
+            "node": "Buscar Token Foto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Token Foto": {
+      "main": [
+        [
+          {
+            "node": "W-API: Atualizar Foto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "W-API: Atualizar Foto": {
+      "main": [
+        [
+          {
+            "node": "Salvar Foto DB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Salvar Foto DB": {
+      "main": [
+        [
+          {
+            "node": "Resp: Foto Atualizada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST /whatsapp/adicionar-participantes": {
+      "main": [
+        [
+          {
+            "node": "Buscar Token Add",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Token Add": {
+      "main": [
+        [
+          {
+            "node": "W-API: Adicionar Participantes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "W-API: Adicionar Participantes": {
+      "main": [
+        [
+          {
+            "node": "Salvar Participantes DB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Salvar Participantes DB": {
+      "main": [
+        [
+          {
+            "node": "Resp: Participantes Adicionados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST /whatsapp/remover-participante": {
+      "main": [
+        [
+          {
+            "node": "Buscar Token Remover",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Token Remover": {
+      "main": [
+        [
+          {
+            "node": "W-API: Remover Participante",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "W-API: Remover Participante": {
+      "main": [
+        [
+          {
+            "node": "Remover Participante DB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remover Participante DB": {
+      "main": [
+        [
+          {
+            "node": "Resp: Participante Removido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST /whatsapp/promover-admin": {
+      "main": [
+        [
+          {
+            "node": "Buscar Token Promover",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Token Promover": {
+      "main": [
+        [
+          {
+            "node": "W-API: Garantir Participante",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "W-API: Garantir Participante": {
+      "main": [
+        [
+          {
+            "node": "W-API: Promover Admin",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "W-API: Promover Admin": {
+      "main": [
+        [
+          {
+            "node": "Resp: Admin Promovido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST /whatsapp/despromover-admin": {
+      "main": [
+        [
+          {
+            "node": "Buscar Token Despromover",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Token Despromover": {
+      "main": [
+        [
+          {
+            "node": "W-API: Despromover Admin",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "W-API: Despromover Admin": {
+      "main": [
+        [
+          {
+            "node": "Resp: Admin Despromovido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GET /whatsapp/link-grupo": {
+      "main": [
+        [
+          {
+            "node": "Buscar Link DB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Link DB": {
+      "main": [
+        [
+          {
+            "node": "Resp: Link Grupo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "description": "Endpoints WhatsApp via W-API (Postman collection oficial).\nTodos os HTTP nodes usam contentType:raw + rawContentType:application/json.\nAuth: =Bearer {{ expr }}  |  Body: ={{ JSON.stringify({...}) }}\nEndpoints: createGroup, update-group-photo, add-participant, remove-participant, add-admin, remove-admin"
+  }
+}

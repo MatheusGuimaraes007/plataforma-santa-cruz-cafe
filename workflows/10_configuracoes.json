@@ -1,0 +1,43 @@
+{
+  "name": "10 - Configurações da Plataforma",
+  "nodes": [
+    {
+      "parameters": { "httpMethod": "GET", "path": "configuracoes", "responseMode": "responseNode", "options": {} },
+      "id": "get-config", "name": "GET /configuracoes", "type": "n8n-nodes-base.webhook", "typeVersion": 2, "position": [240, 200]
+    },
+    {
+      "parameters": { "httpMethod": "PUT", "path": "configuracoes", "responseMode": "responseNode", "options": {} },
+      "id": "put-config", "name": "PUT /configuracoes", "type": "n8n-nodes-base.webhook", "typeVersion": 2, "position": [240, 400]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id, dias_entre_grupos, dias_duracao_grupo, wapi_instance_id, horario_alerta, wapi_token FROM configuracoes WHERE id = 1",
+        "options": {}
+      },
+      "id": "buscar-config", "name": "Buscar Configurações", "type": "n8n-nodes-base.postgres", "typeVersion": 2.5, "position": [480, 200],
+      "credentials": { "postgres": { "name": "Supabase Postgres" } }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE configuracoes SET dias_entre_grupos = COALESCE({{ $json.body.dias_entre_grupos }}, dias_entre_grupos), dias_duracao_grupo = COALESCE({{ $json.body.dias_duracao_grupo }}, dias_duracao_grupo), wapi_instance_id = COALESCE('{{ $json.body.wapi_instance_id }}', wapi_instance_id), horario_alerta = COALESCE('{{ $json.body.horario_alerta }}', horario_alerta), wapi_token = COALESCE(NULLIF('{{ $json.body.wapi_token }}', ''), wapi_token), atualizado_em = now() WHERE id = 1 RETURNING id, dias_entre_grupos, dias_duracao_grupo, wapi_instance_id, horario_alerta, wapi_token",
+        "options": {}
+      },
+      "id": "atualizar-config", "name": "Atualizar Configurações", "type": "n8n-nodes-base.postgres", "typeVersion": 2.5, "position": [480, 400],
+      "credentials": { "postgres": { "name": "Supabase Postgres" } }
+    },
+    {
+      "parameters": { "respondWith": "json", "responseBody": "={{ JSON.stringify({ success: true, data: $json }) }}", "options": { "responseCode": 200 } },
+      "id": "resp-config", "name": "Resposta Configurações", "type": "n8n-nodes-base.respondToWebhook", "typeVersion": 1.1, "position": [720, 300]
+    }
+  ],
+  "connections": {
+    "GET /configuracoes": { "main": [[{ "node": "Buscar Configurações", "type": "main", "index": 0 }]] },
+    "PUT /configuracoes": { "main": [[{ "node": "Atualizar Configurações", "type": "main", "index": 0 }]] },
+    "Buscar Configurações": { "main": [[{ "node": "Resposta Configurações", "type": "main", "index": 0 }]] },
+    "Atualizar Configurações": { "main": [[{ "node": "Resposta Configurações", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "meta": { "description": "Leitura e atualização das configurações globais: dias_entre_grupos, dias_duracao_grupo, instância W-API padrão." }
+}

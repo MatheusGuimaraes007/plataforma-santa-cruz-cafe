@@ -60,14 +60,15 @@ const textoBotaoPrincipal = computed(() =>
 
           <div class="flex gap-4 w-full">
             <div class="flex-1">
-              <label for="dia_do_desafio" class="block text-sm font-medium text-gray-700">Dia do Desafio</label>
-              <select id="dia_do_desafio" v-model="diaDoDesafio" class="mt-1 w-full px-3 py-2 rounded-md shadow-sm bg-white cursor-pointer border border-gray-300">
-                <option :value="null" disabled>Selecione o dia</option>
-                <option :value="-1">Preparação</option>
-                <option v-for="dia in 13" :key="dia - 1" :value="dia - 1">
-                  Dia {{dia - 1}}
-                </option>
-              </select>
+              <label for="dia_do_desafio" class="block text-sm font-medium text-gray-700">Dia</label>
+              <input
+                type="number"
+                id="dia_do_desafio"
+                v-model.number="diaDoDesafio"
+                min="1"
+                placeholder="Ex: 1, 2, 15, 30..."
+                class="mt-1 w-full px-3 py-2 rounded-md shadow-sm border border-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
             </div>
             
             <div class="flex-1">

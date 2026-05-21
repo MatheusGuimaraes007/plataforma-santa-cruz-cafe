@@ -12,52 +12,24 @@ export function useGrupos() {
   async function fetchGrupos(paginaAtual = 1, busca = '') {
     isLoading.value = true;
     page.value = paginaAtual;
-    
-    const from = (paginaAtual - 1) * itensPorPagina;
-    const to = from + itensPorPagina - 1;
-
     try {
-      // 1. Query Base (Comum para contagem e dados)
-      // Usamos 'let' para poder adicionar filtros condicionalmente
-      let queryBase = supabase.from('grupos');
+      const from = (paginaAtual - 1) * itensPorPagina;
+      const to = from + itensPorPagina - 1;
 
-      // Prepara o filtro se houver busca
-      const termoBusca = busca && busca.trim() !== '' ? `%${busca}%` : null;
-
-      // --- A. QUERY DE CONTAGEM (TOTAL) ---
-      let countQuery = queryBase.select('*', { count: 'exact', head: true });
-      
-      if (termoBusca) {
-        countQuery = countQuery.ilike('nome_grupo', termoBusca);
-      }
-
-      // --- B. QUERY DE DADOS (PAGINADOS) ---
-      let dataQuery = queryBase.select('*');
-      
-      if (termoBusca) {
-        dataQuery = dataQuery.ilike('nome_grupo', termoBusca);
-      }
-
-      // Ordenação e Paginação
-      // CORREÇÃO: Usando 'id_grupo' pois 'created_at' não existe na tabela
-      dataQuery = dataQuery
-        .order('id_grupo', { ascending: false }) 
+      let query = supabase
+        .from('grupos')
+        .select('*', { count: 'exact' })
+        .order('criado_em', { ascending: false })
         .range(from, to);
 
-      // Executa as duas requisições em paralelo
-      const [countResult, dataResult] = await Promise.all([
-        countQuery,
-        dataQuery
-      ]);
+      if (busca?.trim()) {
+        query = query.ilike('nome_grupo', `%${busca.trim()}%`);
+      }
 
-      // Verifica erros
-      if (countResult.error) throw countResult.error;
-      if (dataResult.error) throw dataResult.error;
-
-      // Atualiza estado
-      totalGrupos.value = countResult.count;
-      grupos.value = dataResult.data;
-
+      const { data, count, error } = await query;
+      if (error) throw error;
+      grupos.value = data || [];
+      totalGrupos.value = count ?? 0;
     } catch (error) {
       console.error('Erro ao buscar grupos:', error);
     } finally {
@@ -65,23 +37,53 @@ export function useGrupos() {
     }
   }
 
-  async function atualizarGrupo(grupo) {
-    const updates = {
-      status: grupo.status,
-      data_inicio: grupo.data_inicio,
-      dia_atual: grupo.dia_atual,
-    };
-
+  async function criarGrupo(dados) {
     try {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('grupos')
-        .update(updates)
-        .eq('id_grupo', grupo.id_grupo);
-
+        .insert(dados)
+        .select()
+        .single();
       if (error) throw error;
+      await fetchGrupos(page.value);
+      return { success: true, data };
+    } catch (error) {
+      console.error('Erro ao criar grupo:', error);
+      return { success: false, error };
+    }
+  }
+
+  async function atualizarGrupo(grupo) {
+    try {
+      const { id_grupo, criado_em, ...campos } = grupo;
+      const { data, error } = await supabase
+        .from('grupos')
+        .update(campos)
+        .eq('id_grupo', id_grupo)
+        .select()
+        .single();
+      if (error) throw error;
+      const idx = grupos.value.findIndex(g => g.id_grupo === id_grupo);
+      if (idx !== -1) grupos.value[idx] = { ...grupos.value[idx], ...data };
       return { success: true };
     } catch (error) {
       console.error('Erro ao atualizar grupo:', error);
+      return { success: false, error };
+    }
+  }
+
+  async function encerrarGrupo(id) {
+    try {
+      const { error } = await supabase
+        .from('grupos')
+        .update({ status: 'encerrado' })
+        .eq('id_grupo', id);
+      if (error) throw error;
+      const idx = grupos.value.findIndex(g => g.id_grupo === id);
+      if (idx !== -1) grupos.value[idx].status = 'encerrado';
+      return { success: true };
+    } catch (error) {
+      console.error('Erro ao encerrar grupo:', error);
       return { success: false, error };
     }
   }
@@ -93,6 +95,8 @@ export function useGrupos() {
     page,
     itensPorPagina,
     fetchGrupos,
-    atualizarGrupo
+    criarGrupo,
+    atualizarGrupo,
+    encerrarGrupo,
   };
 }

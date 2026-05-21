@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from '../composables/useAuth'
 
 const email = ref('')
-const codigo = ref('')
+const token = ref('')
 const mensagemLocal = ref('')
 const router = useRouter()
 const route = useRoute()
@@ -16,12 +16,12 @@ const mensagemErro = computed(() => mensagemLocal.value || erro.value)
 const fazerLogin = async () => {
   mensagemLocal.value = ''
 
-  if (!email.value || !codigo.value) {
-    mensagemLocal.value = 'Informe email e código.'
+  if (!email.value || !token.value) {
+    mensagemLocal.value = 'Informe email e token.'
     return
   }
 
-  const resultado = await login(email.value, codigo.value)
+  const resultado = await login(email.value, token.value)
 
   if (resultado.success) {
     const destino = typeof route.query.redirect === 'string' ? route.query.redirect : '/dashboard'
@@ -47,12 +47,12 @@ const fazerLogin = async () => {
         autocomplete="email"
       />
 
-      <label for="codigo">Código</label>
+      <label for="token">Token de acesso</label>
       <input
-        id="codigo"
-        v-model="codigo"
+        id="token"
+        v-model="token"
         type="text"
-        placeholder="Insira o código"
+        placeholder="Insira o token"
         autocomplete="one-time-code"
       />
 

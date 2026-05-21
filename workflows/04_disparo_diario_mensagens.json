@@ -1,0 +1,452 @@
+{
+  "name": "04 - Disparo Diário de Mensagens (Cron)",
+  "nodes": [
+    {
+      "id": "cron-trigger",
+      "name": "Cron: Todo minuto",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        400
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "* * * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "buscar-envios",
+      "name": "Buscar Envios e Passos",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        480,
+        400
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n  mp.id_passo,\n  mp.tipo_passo,\n  mp.conteudo,\n  mp.url,\n  mp.poll_opcoes,\n  mp.ordem,\n  g.id_grupo,\n  g.nome_grupo,\n  g.whatsapp_group_id,\n  g.wapi_instance_id,\n  c.id_cronograma,\n  i.token,\n  COALESCE(cfg.delay_entre_envios, 5) AS delay_entre_envios\nFROM cronograma c\nJOIN grupos g ON g.dia_atual = c.dia_do_desafio\nJOIN mensagens_passos mp ON mp.id_mensagem = c.id_mensagem\nJOIN instancias i ON i.instance_id = g.wapi_instance_id\nCROSS JOIN (SELECT delay_entre_envios FROM configuracoes WHERE id = 1) cfg\nWHERE c.ativo = true\n  AND g.status = 'em_andamento'\n  AND g.whatsapp_group_id IS NOT NULL\n  AND g.whatsapp_group_id <> ''\n  AND to_char(now() AT TIME ZONE 'America/Sao_Paulo', 'HH24:MI') = to_char(c.hora_envio, 'HH24:MI')\n  AND NOT EXISTS (\n    SELECT 1 FROM envios_log el\n    WHERE el.id_grupo = g.id_grupo\n      AND el.id_cronograma = c.id_cronograma\n      AND (el.enviado_em AT TIME ZONE 'America/Sao_Paulo')::date\n        = (now() AT TIME ZONE 'America/Sao_Paulo')::date\n  )\nORDER BY g.nome_grupo, mp.ordem",
+        "options": {}
+      }
+    },
+    {
+      "id": "loop-envios",
+      "name": "Loop Sequencial",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        720,
+        400
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
+      "id": "switch-tipo",
+      "name": "Tipo de Passo?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 2,
+      "position": [
+        960,
+        400
+      ],
+      "parameters": {
+        "dataType": "string",
+        "value1": "={{ $json.tipo_passo }}",
+        "rules": {
+          "rules": [
+            {
+              "value2": "texto",
+              "output": 0
+            },
+            {
+              "value2": "imagem",
+              "output": 1
+            },
+            {
+              "value2": "audio",
+              "output": 2
+            },
+            {
+              "value2": "video",
+              "output": 3
+            },
+            {
+              "value2": "enquete",
+              "output": 4
+            }
+          ]
+        },
+        "fallbackOutput": 5,
+        "options": {}
+      }
+    },
+    {
+      "id": "enviar-texto",
+      "name": "Enviar Texto via W-API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        80
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.w-api.app/v1/message/send-text?instanceId=' + $json.wapi_instance_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $json.token }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "options": {},
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ phone: $json.whatsapp_group_id, message: $json.conteudo }) }}"
+      }
+    },
+    {
+      "id": "enviar-imagem",
+      "name": "Enviar Imagem via W-API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        240
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.w-api.app/v1/message/send-image?instanceId=' + $json.wapi_instance_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $json.token }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "options": {},
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ phone: $json.whatsapp_group_id, image: $json.url, caption: $json.conteudo }) }}"
+      }
+    },
+    {
+      "id": "enviar-audio",
+      "name": "Enviar Audio via W-API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        400
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.w-api.app/v1/message/send-audio?instanceId=' + $json.wapi_instance_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $json.token }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "options": {},
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ phone: $json.whatsapp_group_id, audio: $json.url }) }}"
+      }
+    },
+    {
+      "id": "enviar-video",
+      "name": "Enviar Video via W-API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        560
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.w-api.app/v1/message/send-video?instanceId=' + $json.wapi_instance_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $json.token }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "options": {},
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ phone: $json.whatsapp_group_id, video: $json.url, caption: $json.conteudo }) }}"
+      }
+    },
+    {
+      "id": "enviar-enquete",
+      "name": "Enviar Enquete via W-API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        720
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.w-api.app/v1/message/send-poll?instanceId=' + $json.wapi_instance_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $json.token }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "options": {},
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ phone: $json.whatsapp_group_id, message: $json.conteudo, poll: $json.poll_opcoes, pollMaxOptions: 1 }) }}"
+      }
+    },
+    {
+      "id": "registrar-log",
+      "name": "Registrar Log",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1440,
+        400
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO envios_log (id_grupo, id_cronograma, wapi_message_id, status)\nVALUES (\n  '{{ $(\"Loop Sequencial\").item.json.id_grupo }}',\n  '{{ $(\"Loop Sequencial\").item.json.id_cronograma }}',\n  '{{ $json.messageId ?? \"\" }}',\n  'enviado'\n)\nON CONFLICT DO NOTHING",
+        "options": {}
+      }
+    },
+    {
+      "id": "aguardar-delay",
+      "name": "Aguardar Delay",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        400
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const delayMs = ($(\"Loop Sequencial\").item.json.delay_entre_envios ?? 5) * 1000;\nawait new Promise(resolve => setTimeout(resolve, delayMs));\nreturn { json: $input.item.json };"
+      }
+    }
+  ],
+  "connections": {
+    "Cron: Todo minuto": {
+      "main": [
+        [
+          {
+            "node": "Buscar Envios e Passos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Envios e Passos": {
+      "main": [
+        [
+          {
+            "node": "Loop Sequencial",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Sequencial": {
+      "main": [
+        [
+          {
+            "node": "Tipo de Passo?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Tipo de Passo?": {
+      "main": [
+        [
+          {
+            "node": "Enviar Texto via W-API",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Enviar Imagem via W-API",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Enviar Audio via W-API",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Enviar Video via W-API",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Enviar Enquete via W-API",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Enviar Texto via W-API": {
+      "main": [
+        [
+          {
+            "node": "Registrar Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar Imagem via W-API": {
+      "main": [
+        [
+          {
+            "node": "Registrar Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar Audio via W-API": {
+      "main": [
+        [
+          {
+            "node": "Registrar Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar Video via W-API": {
+      "main": [
+        [
+          {
+            "node": "Registrar Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar Enquete via W-API": {
+      "main": [
+        [
+          {
+            "node": "Registrar Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar Log": {
+      "main": [
+        [
+          {
+            "node": "Aguardar Delay",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aguardar Delay": {
+      "main": [
+        [
+          {
+            "node": "Loop Sequencial",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "description": "Disparo diário — roda a cada minuto.\n\nFluxo sequencial com delay configurável:\n1. Mega query une grupos x passos em uma única query (ordenada por grupo e ordem do passo).\n2. Loop Sequencial (SplitInBatches=1) processa um item por vez.\n3. Switch roteia por tipo_passo: texto | imagem | audio | video | enquete.\n4. Envia via W-API (body como objeto JS — sem JSON.stringify).\n5. Registra em envios_log com ON CONFLICT DO NOTHING.\n6. Aguarda delay_entre_envios segundos (configurável na plataforma) antes do próximo item."
+  }
+}

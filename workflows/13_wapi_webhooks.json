@@ -1,0 +1,291 @@
+{
+  "name": "13 - W-API Webhooks e Stats",
+  "nodes": [
+    {
+      "id": "wh-stats",
+      "name": "GET /whatsapp/participantes-stats",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 0],
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "whatsapp/participantes-stats",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "db-tok-stats",
+      "name": "Buscar Token Stats",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [500, 0],
+      "credentials": { "postgres": { "name": "Supabase Postgres" } },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT COALESCE(i.token, c.wapi_token) AS auth_token FROM instancias i CROSS JOIN configuracoes c WHERE i.instance_id = '{{ $json.query.instanceId }}' AND c.id = 1",
+        "options": {}
+      }
+    },
+    {
+      "id": "wapi-stats",
+      "name": "W-API: Buscar Participantes",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [760, 0],
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.w-api.app/v1/group/get-Participants",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $json.auth_token }}" }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "instanceId", "value": "={{ $('GET /whatsapp/participantes-stats').item.json.query.instanceId }}" },
+            { "name": "groupId",    "value": "={{ $('GET /whatsapp/participantes-stats').item.json.query.groupId }}" }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "code-stats",
+      "name": "Calcular Stats",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1020, 0],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const data = $json;\n// W-API pode retornar { participants: [...] } ou array direto\nlet list = [];\nif (Array.isArray(data)) {\n  list = data;\n} else if (data.participants && Array.isArray(data.participants)) {\n  list = data.participants;\n} else if (data.response && Array.isArray(data.response)) {\n  list = data.response;\n}\nconst admins  = list.filter(p => p.isAdmin || p.isSuperAdmin);\nconst membros = list.filter(p => !p.isAdmin && !p.isSuperAdmin);\nreturn [{ json: {\n  total:          list.length,\n  total_admins:   admins.length,\n  total_membros:  membros.length,\n  admins:  admins.map(p => ({ id: p.id, isSuperAdmin: !!p.isSuperAdmin })),\n  membros: membros.map(p => ({ id: p.id }))\n}}];"
+      }
+    },
+    {
+      "id": "resp-stats",
+      "name": "Resp: Stats",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1280, 0],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, total: $json.total, total_admins: $json.total_admins, total_membros: $json.total_membros, admins: $json.admins, membros: $json.membros }) }}",
+        "options": { "responseCode": 200 }
+      }
+    },
+
+    {
+      "id": "wh-sync",
+      "name": "POST /whatsapp/sincronizar-participantes",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 560],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "whatsapp/sincronizar-participantes",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "db-tok-sync",
+      "name": "Buscar Token Sync",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [500, 560],
+      "credentials": { "postgres": { "name": "Supabase Postgres" } },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT COALESCE(i.token, c.wapi_token) AS auth_token FROM instancias i CROSS JOIN configuracoes c WHERE i.instance_id = '{{ $json.body.instanceId }}' AND c.id = 1",
+        "options": {}
+      }
+    },
+    {
+      "id": "wapi-sync",
+      "name": "W-API: Buscar Participantes Sync",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [760, 560],
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.w-api.app/v1/group/get-Participants",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $json.auth_token }}" }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "instanceId", "value": "={{ $('POST /whatsapp/sincronizar-participantes').item.json.body.instanceId }}" },
+            { "name": "groupId",    "value": "={{ $('POST /whatsapp/sincronizar-participantes').item.json.body.groupId }}" }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "code-sync",
+      "name": "Preparar Upsert Participantes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1020, 560],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const webhookData = $('POST /whatsapp/sincronizar-participantes').item.json.body;\nconst id_grupo   = webhookData.id_grupo;\nconst rawData    = $json;\n\nlet list = [];\nif (Array.isArray(rawData))                                                  list = rawData;\nelse if (rawData.participants && Array.isArray(rawData.participants))         list = rawData.participants;\nelse if (rawData.response    && Array.isArray(rawData.response))             list = rawData.response;\n\n// Deduplica por telefone — W-API retorna 'phone' (não 'id')\nconst seen = new Set();\nlist = list.filter(p => {\n  const wapiId = (p.phone || p.id || '').replace(/@s\\.whatsapp\\.net/g,'').replace(/@g\\.us/g,'').replace(/[^0-9]/g,'');\n  if (!wapiId || seen.has(wapiId)) return false;\n  seen.add(wapiId);\n  return true;\n});\n\nconst total   = list.length;\nconst admins  = list.filter(p => p.isAdmin || p.isSuperAdmin).length;\nconst membros = total - admins;\n\nif (!total) return [{ json: { id_grupo, total: 0, total_admins: 0, total_membros: 0, sql: 'SELECT 1' } }];\n\nconst now = new Date().toISOString();\nconst values = list.map(p => {\n  const isAdmin      = !!(p.isAdmin);\n  const isSuperAdmin = !!(p.isSuperAdmin);\n  const wapiId       = (p.phone || p.id || '').replace(/@s\\.whatsapp\\.net/g,'').replace(/@g\\.us/g,'').replace(/[^0-9]/g,'');\n  const nome         = (p.name || p.pushName || '').replace(/'/g, \"''\").substring(0, 200);\n  return `('${id_grupo}','${wapiId}','${nome}',${isAdmin},${isSuperAdmin},'${wapiId}','${now}')`;\n}).join(',\\n');\n\nconst sql = `INSERT INTO grupo_participantes (id_grupo, telefone, nome, is_admin, is_super_admin, wapi_id, sincronizado_em)\\nVALUES\\n${values}\\nON CONFLICT (id_grupo, telefone) DO UPDATE SET\\n  nome            = EXCLUDED.nome,\\n  is_admin        = EXCLUDED.is_admin,\\n  is_super_admin  = EXCLUDED.is_super_admin,\\n  wapi_id         = EXCLUDED.wapi_id,\\n  sincronizado_em = EXCLUDED.sincronizado_em`;\n\nreturn [{ json: { id_grupo, sql, total, total_admins: admins, total_membros: membros } }];"
+      }
+    },
+    {
+      "id": "db-upsert",
+      "name": "Salvar Participantes DB",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1280, 560],
+      "credentials": { "postgres": { "name": "Supabase Postgres" } },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "code-resp-sync",
+      "name": "Montar Resp Sync",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1540, 560],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const prep = $('Preparar Upsert Participantes').item.json;\nreturn [{ json: {\n  success: true,\n  total:         Number(prep.total)         || 0,\n  total_admins:  Number(prep.total_admins)  || 0,\n  total_membros: Number(prep.total_membros) || 0\n}}];"
+      }
+    },
+    {
+      "id": "resp-sync",
+      "name": "Resp: Sync Participantes",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1800, 560],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, total: $json.total, total_admins: $json.total_admins, total_membros: $json.total_membros }) }}",
+        "options": { "responseCode": 200 }
+      }
+    },
+
+    {
+      "id": "wh-webhook",
+      "name": "PUT /whatsapp/webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 280],
+      "parameters": {
+        "httpMethod": "PUT",
+        "path": "whatsapp/webhook",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "db-tok-webhook",
+      "name": "Buscar Token Webhook",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [500, 280],
+      "credentials": { "postgres": { "name": "Supabase Postgres" } },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT COALESCE(i.token, c.wapi_token) AS auth_token FROM instancias i CROSS JOIN configuracoes c WHERE i.instance_id = '{{ $json.body.instanceId }}' AND c.id = 1",
+        "options": {}
+      }
+    },
+    {
+      "id": "wapi-webhook",
+      "name": "W-API: Atualizar Webhook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [760, 280],
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://api.w-api.app/v1/webhook/update-webhook-{{ $('PUT /whatsapp/webhook').item.json.body.tipo }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $json.auth_token }}" },
+            { "name": "Content-Type",  "value": "application/json" }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "instanceId", "value": "={{ $('PUT /whatsapp/webhook').item.json.body.instanceId }}" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({ value: $('PUT /whatsapp/webhook').item.json.body.url }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "resp-webhook",
+      "name": "Resp: Webhook Atualizado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1020, 280],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true }) }}",
+        "options": { "responseCode": 200 }
+      }
+    }
+  ],
+  "connections": {
+    "GET /whatsapp/participantes-stats": {
+      "main": [[{ "node": "Buscar Token Stats", "type": "main", "index": 0 }]]
+    },
+    "Buscar Token Stats": {
+      "main": [[{ "node": "W-API: Buscar Participantes", "type": "main", "index": 0 }]]
+    },
+    "W-API: Buscar Participantes": {
+      "main": [[{ "node": "Calcular Stats", "type": "main", "index": 0 }]]
+    },
+    "Calcular Stats": {
+      "main": [[{ "node": "Resp: Stats", "type": "main", "index": 0 }]]
+    },
+    "POST /whatsapp/sincronizar-participantes": {
+      "main": [[{ "node": "Buscar Token Sync", "type": "main", "index": 0 }]]
+    },
+    "Buscar Token Sync": {
+      "main": [[{ "node": "W-API: Buscar Participantes Sync", "type": "main", "index": 0 }]]
+    },
+    "W-API: Buscar Participantes Sync": {
+      "main": [[{ "node": "Preparar Upsert Participantes", "type": "main", "index": 0 }]]
+    },
+    "Preparar Upsert Participantes": {
+      "main": [[{ "node": "Salvar Participantes DB", "type": "main", "index": 0 }]]
+    },
+    "Salvar Participantes DB": {
+      "main": [[{ "node": "Montar Resp Sync", "type": "main", "index": 0 }]]
+    },
+    "Montar Resp Sync": {
+      "main": [[{ "node": "Resp: Sync Participantes", "type": "main", "index": 0 }]]
+    },
+    "PUT /whatsapp/webhook": {
+      "main": [[{ "node": "Buscar Token Webhook", "type": "main", "index": 0 }]]
+    },
+    "Buscar Token Webhook": {
+      "main": [[{ "node": "W-API: Atualizar Webhook", "type": "main", "index": 0 }]]
+    },
+    "W-API: Atualizar Webhook": {
+      "main": [[{ "node": "Resp: Webhook Atualizado", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "meta": {
+    "description": "Stats de participantes (excluindo admins) via W-API get-Participants.\nGerenciamento de webhooks por instância via W-API update-webhook-{tipo}.\nTipos: connected, disconnected, delivery, received, message-status, chat-presence"
+  }
+}

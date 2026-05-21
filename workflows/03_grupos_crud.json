@@ -1,0 +1,171 @@
+{
+  "name": "03 - Gestão de Grupos",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "grupos",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "get-grupos",
+      "name": "GET /grupos",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 80]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "grupos",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "post-grupos",
+      "name": "POST /grupos",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 260]
+    },
+    {
+      "parameters": {
+        "httpMethod": "PUT",
+        "path": "grupos/:id",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "put-grupo",
+      "name": "PUT /grupos/:id",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 440]
+    },
+    {
+      "parameters": {
+        "httpMethod": "DELETE",
+        "path": "grupos/:id",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "delete-grupo",
+      "name": "DELETE /grupos/:id",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 620]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT g.*, (SELECT COUNT(*) FROM grupo_participantes gp WHERE gp.id_grupo = g.id_grupo) AS total_participantes FROM grupos g ORDER BY g.criado_em DESC LIMIT {{ $json.query.limit ?? 100 }} OFFSET {{ ($json.query.page ?? 0) * ($json.query.limit ?? 100) }}",
+        "options": {}
+      },
+      "id": "listar-grupos",
+      "name": "Listar Grupos",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [480, 80],
+      "credentials": { "postgres": { "name": "Supabase Postgres" } }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO grupos (nome_grupo, wapi_instance_id, status, data_inicio, data_fim, descricao, max_participantes) VALUES ('{{ $json.body.nome_grupo }}', '{{ $json.body.wapi_instance_id }}', '{{ $json.body.status ?? 'aguardando' }}', {{ $json.body.data_inicio ? \"'\" + $json.body.data_inicio + \"'\" : 'NULL' }}, {{ $json.body.data_fim ? \"'\" + $json.body.data_fim + \"'\" : 'NULL' }}, {{ $json.body.descricao ? \"'\" + $json.body.descricao + \"'\" : 'NULL' }}, {{ $json.body.max_participantes ?? 256 }}) RETURNING *",
+        "options": {}
+      },
+      "id": "criar-grupo",
+      "name": "Criar Grupo",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [480, 260],
+      "credentials": { "postgres": { "name": "Supabase Postgres" } }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE grupos SET nome_grupo = COALESCE('{{ $json.body.nome_grupo }}', nome_grupo), status = COALESCE('{{ $json.body.status }}', status), data_inicio = COALESCE({{ $json.body.data_inicio ? \"'\" + $json.body.data_inicio + \"'\" : 'NULL' }}, data_inicio), data_fim = COALESCE({{ $json.body.data_fim ? \"'\" + $json.body.data_fim + \"'\" : 'NULL' }}, data_fim), dia_atual = COALESCE({{ $json.body.dia_atual }}, dia_atual), whatsapp_group_id = COALESCE('{{ $json.body.whatsapp_group_id }}', whatsapp_group_id), foto_perfil_url = COALESCE('{{ $json.body.foto_perfil_url }}', foto_perfil_url), descricao = COALESCE('{{ $json.body.descricao }}', descricao) WHERE id_grupo = '{{ $json.params.id }}' RETURNING *",
+        "options": {}
+      },
+      "id": "atualizar-grupo",
+      "name": "Atualizar Grupo",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [480, 440],
+      "credentials": { "postgres": { "name": "Supabase Postgres" } }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE grupos SET status = 'encerrado' WHERE id_grupo = '{{ $json.params.id }}' RETURNING id_grupo",
+        "options": {}
+      },
+      "id": "encerrar-grupo",
+      "name": "Encerrar Grupo (soft delete)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [480, 620],
+      "credentials": { "postgres": { "name": "Supabase Postgres" } }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, data: $('Listar Grupos').all().map(i => i.json), total: $('Listar Grupos').all().length }) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-lista",
+      "name": "Resp: Lista",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [720, 80]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, data: $json }) }}",
+        "options": { "responseCode": 201 }
+      },
+      "id": "resp-criado",
+      "name": "Resp: Criado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [720, 260]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, data: $json }) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-atualizado",
+      "name": "Resp: Atualizado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [720, 440]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, message: 'Grupo encerrado.' }) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-encerrado",
+      "name": "Resp: Encerrado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [720, 620]
+    }
+  ],
+  "connections": {
+    "GET /grupos": { "main": [[{ "node": "Listar Grupos", "type": "main", "index": 0 }]] },
+    "POST /grupos": { "main": [[{ "node": "Criar Grupo", "type": "main", "index": 0 }]] },
+    "PUT /grupos/:id": { "main": [[{ "node": "Atualizar Grupo", "type": "main", "index": 0 }]] },
+    "DELETE /grupos/:id": { "main": [[{ "node": "Encerrar Grupo (soft delete)", "type": "main", "index": 0 }]] },
+    "Listar Grupos": { "main": [[{ "node": "Resp: Lista", "type": "main", "index": 0 }]] },
+    "Criar Grupo": { "main": [[{ "node": "Resp: Criado", "type": "main", "index": 0 }]] },
+    "Atualizar Grupo": { "main": [[{ "node": "Resp: Atualizado", "type": "main", "index": 0 }]] },
+    "Encerrar Grupo (soft delete)": { "main": [[{ "node": "Resp: Encerrado", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "meta": {
+    "description": "CRUD completo de grupos. DELETE é soft-delete (encerra o grupo, não apaga do banco)."
+  }
+}

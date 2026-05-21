@@ -1,0 +1,651 @@
+{
+  "name": "11 - Instâncias WhatsApp",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "instancias",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-list-inst",
+      "name": "GET /instancias",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM instancias ORDER BY criado_em ASC",
+        "options": {}
+      },
+      "id": "db-list-inst",
+      "name": "Listar Instâncias",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        480,
+        80
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, data: $('Listar Instâncias').all().map(i => i.json) }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "resp-list-inst",
+      "name": "Resp: Lista",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "instancias",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-post-inst",
+      "name": "POST /instancias",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO instancias (nome, instance_id) VALUES ('{{ $json.body.nome }}', '{{ $json.body.instance_id }}') ON CONFLICT (instance_id) DO UPDATE SET nome = EXCLUDED.nome, atualizado_em = now() RETURNING *",
+        "options": {}
+      },
+      "id": "db-criar-inst",
+      "name": "Criar Instância",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        480,
+        280
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, data: $json }) }}",
+        "options": {
+          "responseCode": 201
+        }
+      },
+      "id": "resp-criar-inst",
+      "name": "Resp: Criada",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "instancias/sincronizar",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-sync",
+      "name": "GET /instancias/sincronizar",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT wapi_token FROM configuracoes WHERE id = 1",
+        "options": {}
+      },
+      "id": "tk-sync",
+      "name": "Buscar API Key",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        480,
+        480
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "=https://api.w-api.app/v1/client/list-instances",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "apiKey",
+              "value": "={{ $json.wapi_token }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "wapi-list",
+      "name": "W-API: Listar Instâncias",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const instances = $json.instances || [];\nif (instances.length === 0) return [{ json: { sql: null, count: 0 } }];\nconst clean = s => String(s || '').replace(/'/g, \"''\");\nconst vals = instances.map(i => `('${clean(i.instanceId)}', '${clean(i.instanceName)}', '${clean(i.token)}')`).join(', ');\nreturn [{ json: { sql: `INSERT INTO instancias (instance_id, nome, token) VALUES ${vals} ON CONFLICT (instance_id) DO UPDATE SET nome = EXCLUDED.nome, token = EXCLUDED.token, atualizado_em = now()`, count: instances.length } }];"
+      },
+      "id": "code-upsert",
+      "name": "Gerar SQL Upsert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql || 'SELECT 1' }}",
+        "options": {}
+      },
+      "id": "db-upsert-sync",
+      "name": "Upsert Instâncias",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1200,
+        480
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, sincronizadas: $('Gerar SQL Upsert').item.json.count }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "resp-sync",
+      "name": "Resp: Sincronizado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1440,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "instancias/qrcode",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-qrcode",
+      "name": "GET /instancias/qrcode",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        680
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT COALESCE(i.token, c.wapi_token) AS auth_token FROM instancias i CROSS JOIN configuracoes c WHERE i.instance_id = '{{ $json.query.instanceId }}' AND c.id = 1",
+        "options": {}
+      },
+      "id": "tk-qrcode",
+      "name": "Buscar Token QR",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        480,
+        680
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "=https://api.w-api.app/v1/instance/qr-code?instanceId={{ $('GET /instancias/qrcode').item.json.query.instanceId }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $json.auth_token }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "wapi-qrcode",
+      "name": "W-API: Buscar QR Code",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        680
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, qrCode: $json.qrCode || $json.base64 || '' }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "resp-qrcode",
+      "name": "Resp: QR Code",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        960,
+        680
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "instancias/verificar",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-verificar",
+      "name": "POST /instancias/verificar",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        880
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT COALESCE(i.token, c.wapi_token) AS auth_token FROM instancias i CROSS JOIN configuracoes c WHERE i.instance_id = '{{ $json.body.instanceId }}' AND c.id = 1",
+        "options": {}
+      },
+      "id": "tk-verificar",
+      "name": "Buscar Token Status",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        480,
+        880
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "=https://api.w-api.app/v1/instance/status?instanceId={{ $('POST /instancias/verificar').item.json.body.instanceId }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $json.auth_token }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "wapi-status",
+      "name": "W-API: Verificar Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        880
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE instancias SET status = CASE WHEN {{ $json.connected }}::boolean = true OR '{{ $json.status }}' = 'open' OR '{{ $json.status }}' = 'CONNECTED' THEN 'conectado' ELSE 'desconectado' END, numero_telefone = COALESCE(NULLIF('{{ $json.phone }}', ''), NULLIF('{{ $json.phoneNumber }}', ''), numero_telefone), atualizado_em = now() WHERE instance_id = '{{ $('POST /instancias/verificar').item.json.body.instanceId }}' RETURNING status, numero_telefone",
+        "options": {}
+      },
+      "id": "db-update-status",
+      "name": "Atualizar Status DB",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        960,
+        880
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, status: $json.status, numero_telefone: $json.numero_telefone }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "resp-verificar",
+      "name": "Resp: Status",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        880
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "DELETE",
+        "path": "instancias/:id",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-delete-inst",
+      "name": "DELETE /instancias/:id",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        1080
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "DELETE FROM instancias WHERE id = '{{ $json.params.id }}'",
+        "options": {}
+      },
+      "id": "db-delete-inst",
+      "name": "Remover Instância",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        480,
+        1080
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "resp-delete-inst",
+      "name": "Resp: Removida",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        1080
+      ]
+    }
+  ],
+  "connections": {
+    "GET /instancias": {
+      "main": [
+        [
+          {
+            "node": "Listar Instâncias",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Listar Instâncias": {
+      "main": [
+        [
+          {
+            "node": "Resp: Lista",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST /instancias": {
+      "main": [
+        [
+          {
+            "node": "Criar Instância",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Criar Instância": {
+      "main": [
+        [
+          {
+            "node": "Resp: Criada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GET /instancias/sincronizar": {
+      "main": [
+        [
+          {
+            "node": "Buscar API Key",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar API Key": {
+      "main": [
+        [
+          {
+            "node": "W-API: Listar Instâncias",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "W-API: Listar Instâncias": {
+      "main": [
+        [
+          {
+            "node": "Gerar SQL Upsert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gerar SQL Upsert": {
+      "main": [
+        [
+          {
+            "node": "Upsert Instâncias",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert Instâncias": {
+      "main": [
+        [
+          {
+            "node": "Resp: Sincronizado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GET /instancias/qrcode": {
+      "main": [
+        [
+          {
+            "node": "Buscar Token QR",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Token QR": {
+      "main": [
+        [
+          {
+            "node": "W-API: Buscar QR Code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "W-API: Buscar QR Code": {
+      "main": [
+        [
+          {
+            "node": "Resp: QR Code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST /instancias/verificar": {
+      "main": [
+        [
+          {
+            "node": "Buscar Token Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Token Status": {
+      "main": [
+        [
+          {
+            "node": "W-API: Verificar Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "W-API: Verificar Status": {
+      "main": [
+        [
+          {
+            "node": "Atualizar Status DB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Atualizar Status DB": {
+      "main": [
+        [
+          {
+            "node": "Resp: Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DELETE /instancias/:id": {
+      "main": [
+        [
+          {
+            "node": "Remover Instância",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remover Instância": {
+      "main": [
+        [
+          {
+            "node": "Resp: Removida",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "description": "Gerenciamento de instâncias WhatsApp. apiKey global em configuracoes.wapi_token. Token por instância em instancias.token (via sincronizar)."
+  }
+}

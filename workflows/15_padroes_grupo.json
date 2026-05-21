@@ -1,0 +1,174 @@
+{
+  "name": "15 - CRUD Padrões de Grupo",
+  "nodes": [
+    {
+      "id": "wh-list",
+      "name": "GET /padroes-grupo",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 80],
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "padroes-grupo",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "db-list",
+      "name": "Listar Padrões",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [500, 80],
+      "credentials": { "postgres": { "name": "Supabase Postgres" } },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM padroes_grupo ORDER BY nome_padrao ASC",
+        "options": {}
+      }
+    },
+    {
+      "id": "resp-list",
+      "name": "Resp: Lista",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [760, 80],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, data: $('Listar Padrões').all().map(i => i.json) }) }}",
+        "options": { "responseCode": 200 }
+      }
+    },
+
+    {
+      "id": "wh-post",
+      "name": "POST /padroes-grupo",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 260],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "padroes-grupo",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "db-create",
+      "name": "Criar Padrão",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [500, 260],
+      "credentials": { "postgres": { "name": "Supabase Postgres" } },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO padroes_grupo (nome_padrao, nome_grupo, descricao, dias_duracao, max_participantes) VALUES ('{{ $json.body.nome_padrao }}', {{ $json.body.nome_grupo ? \"'\" + $json.body.nome_grupo + \"'\" : 'NULL' }}, {{ $json.body.descricao ? \"'\" + $json.body.descricao + \"'\" : 'NULL' }}, {{ $json.body.dias_duracao ?? 'NULL' }}, {{ $json.body.max_participantes ?? 256 }}) RETURNING *",
+        "options": {}
+      }
+    },
+    {
+      "id": "resp-create",
+      "name": "Resp: Criado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [760, 260],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, data: $json }) }}",
+        "options": { "responseCode": 201 }
+      }
+    },
+
+    {
+      "id": "wh-put",
+      "name": "PUT /padroes-grupo/:id",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 440],
+      "parameters": {
+        "httpMethod": "PUT",
+        "path": "padroes-grupo/:id",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "db-update",
+      "name": "Atualizar Padrão",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [500, 440],
+      "credentials": { "postgres": { "name": "Supabase Postgres" } },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE padroes_grupo SET nome_padrao = '{{ $json.body.nome_padrao }}', nome_grupo = {{ $json.body.nome_grupo ? \"'\" + $json.body.nome_grupo + \"'\" : 'NULL' }}, descricao = {{ $json.body.descricao ? \"'\" + $json.body.descricao + \"'\" : 'NULL' }}, dias_duracao = {{ $json.body.dias_duracao ?? 'NULL' }}, max_participantes = {{ $json.body.max_participantes ?? 256 }} WHERE id = '{{ $json.params.id }}' RETURNING *",
+        "options": {}
+      }
+    },
+    {
+      "id": "resp-update",
+      "name": "Resp: Atualizado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [760, 440],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, data: $json }) }}",
+        "options": { "responseCode": 200 }
+      }
+    },
+
+    {
+      "id": "wh-delete",
+      "name": "DELETE /padroes-grupo/:id",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 620],
+      "parameters": {
+        "httpMethod": "DELETE",
+        "path": "padroes-grupo/:id",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "db-delete",
+      "name": "Deletar Padrão",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [500, 620],
+      "credentials": { "postgres": { "name": "Supabase Postgres" } },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "DELETE FROM padroes_grupo WHERE id = '{{ $json.params.id }}'",
+        "options": {}
+      }
+    },
+    {
+      "id": "resp-delete",
+      "name": "Resp: Deletado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [760, 620],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true }) }}",
+        "options": { "responseCode": 200 }
+      }
+    }
+  ],
+  "connections": {
+    "GET /padroes-grupo":      { "main": [[{ "node": "Listar Padrões",    "type": "main", "index": 0 }]] },
+    "Listar Padrões":          { "main": [[{ "node": "Resp: Lista",       "type": "main", "index": 0 }]] },
+    "POST /padroes-grupo":     { "main": [[{ "node": "Criar Padrão",      "type": "main", "index": 0 }]] },
+    "Criar Padrão":            { "main": [[{ "node": "Resp: Criado",      "type": "main", "index": 0 }]] },
+    "PUT /padroes-grupo/:id":  { "main": [[{ "node": "Atualizar Padrão", "type": "main", "index": 0 }]] },
+    "Atualizar Padrão":        { "main": [[{ "node": "Resp: Atualizado",  "type": "main", "index": 0 }]] },
+    "DELETE /padroes-grupo/:id": { "main": [[{ "node": "Deletar Padrão", "type": "main", "index": 0 }]] },
+    "Deletar Padrão":          { "main": [[{ "node": "Resp: Deletado",    "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "meta": {
+    "description": "CRUD de padrões de criação de grupo.\nCada padrão define: nome_padrao (label), nome_grupo (texto pré-preenchido), descricao, dias_duracao (auto-calcula data_fim) e max_participantes."
+  }
+}

@@ -1,34 +1,14 @@
 import { ref, computed } from 'vue';
 import { supabase } from './useSupabase';
 
-const STORAGE_KEY = 'pceto:usuario';
+const STORAGE_KEY = 'scc:usuario';
 
 const getStoredUser = () => {
-  if (typeof window === 'undefined') {
-    return null;
-  }
-
-  const raw = window.localStorage.getItem(STORAGE_KEY);
-  if (!raw) {
-    return null;
-  }
-
   try {
-    return JSON.parse(raw);
-  } catch (error) {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
     return null;
-  }
-};
-
-const persistUser = (user) => {
-  if (typeof window === 'undefined') {
-    return;
-  }
-
-  if (user) {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(user));
-  } else {
-    window.localStorage.removeItem(STORAGE_KEY);
   }
 };
 
@@ -37,12 +17,15 @@ const carregando = ref(false);
 const erro = ref('');
 
 export function useAuth() {
-  const login = async (emailEntrada, codigoEntrada) => {
-    const email = emailEntrada?.trim();
-    const codigo = codigoEntrada?.trim();
+  const isAutenticado = computed(() => Boolean(usuario.value));
+  const isSuperAdmin = computed(() => usuario.value?.papel === 'super_admin');
 
-    if (!email || !codigo) {
-      erro.value = 'Informe email e código.';
+  const login = async (emailEntrada, tokenEntrada) => {
+    const email = emailEntrada?.trim();
+    const token = tokenEntrada?.trim();
+
+    if (!email || !token) {
+      erro.value = 'Informe email e token.';
       return { success: false, message: erro.value };
     }
 
@@ -52,36 +35,25 @@ export function useAuth() {
     try {
       const { data, error } = await supabase
         .from('usuarios')
-        .select('id, nome, email, ativo')
+        .select('*')
         .eq('email', email)
-        .eq('codigo', codigo)
-        .maybeSingle();
+        .eq('token', token)
+        .eq('ativo', true)
+        .single();
 
-      if (error) {
-        throw error;
+      if (error || !data) {
+        throw new Error('Credenciais inválidas.');
       }
 
-      if (!data) {
-        throw new Error('Email ou código inválidos.');
-      }
+      await supabase.from('usuarios').update({ ultimo_acesso: new Date().toISOString() }).eq('id', data.id);
 
-      if (!data.ativo) {
-        throw new Error('Seu acesso ainda não está ativo.');
-      }
-
-      usuario.value = {
-        id: data.id,
-        nome: data.nome,
-        email: data.email,
-      };
-      persistUser(usuario.value);
-
+      usuario.value = data;
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
       return { success: true };
-    } catch (authError) {
-      erro.value = authError.message || 'Não foi possível autenticar.';
+    } catch (e) {
+      erro.value = e.message || 'Não foi possível autenticar.';
       usuario.value = null;
-      persistUser(null);
-
+      window.localStorage.removeItem(STORAGE_KEY);
       return { success: false, message: erro.value };
     } finally {
       carregando.value = false;
@@ -90,17 +62,16 @@ export function useAuth() {
 
   const logout = () => {
     usuario.value = null;
-    persistUser(null);
+    window.localStorage.removeItem(STORAGE_KEY);
     erro.value = '';
   };
-
-  const isAutenticado = computed(() => Boolean(usuario.value));
 
   return {
     usuario,
     carregando,
     erro,
     isAutenticado,
+    isSuperAdmin,
     login,
     logout,
   };

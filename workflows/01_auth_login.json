@@ -1,0 +1,251 @@
+{
+  "name": "01 - Login por Email e Token",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "auth/login",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-login",
+      "name": "POST /auth/login",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id, nome, email, papel, ativo, ultimo_acesso FROM usuarios WHERE email = '{{ $json.body.email }}' AND token = '{{ $json.body.token }}' LIMIT 1",
+        "options": {}
+      },
+      "id": "supabase-buscar-usuario",
+      "name": "Buscar Usuário no Supabase",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        480,
+        300
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "check-id-exists",
+              "leftValue": "={{ $json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-usuario-existe",
+      "name": "Usuário encontrado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "check-ativo",
+              "leftValue": "={{ $json.ativo }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-usuario-ativo",
+      "name": "Usuário ativo?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        960,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE usuarios SET ultimo_acesso = now() WHERE id = '{{ $json.id }}'",
+        "options": {}
+      },
+      "id": "atualizar-ultimo-acesso",
+      "name": "Atualizar Último Acesso",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1200,
+        60
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, usuario: { id: $('Buscar Usuário no Supabase').item.json.id, nome: $('Buscar Usuário no Supabase').item.json.nome, email: $('Buscar Usuário no Supabase').item.json.email, papel: $('Buscar Usuário no Supabase').item.json.papel } }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "resposta-sucesso",
+      "name": "Resposta: Sucesso",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1440,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={ \"success\": false, \"message\": \"Usuário inativo. Entre em contato com o administrador.\" }",
+        "options": {
+          "responseCode": 403
+        }
+      },
+      "id": "resposta-inativo",
+      "name": "Resposta: Inativo",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={ \"success\": false, \"message\": \"Email ou token invalidos.\" }",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "resposta-invalido",
+      "name": "Resposta: Inválido",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        960,
+        420
+      ]
+    }
+  ],
+  "connections": {
+    "POST /auth/login": {
+      "main": [
+        [
+          {
+            "node": "Buscar Usuário no Supabase",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Usuário no Supabase": {
+      "main": [
+        [
+          {
+            "node": "Usuário encontrado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Usuário encontrado?": {
+      "main": [
+        [
+          {
+            "node": "Usuário ativo?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resposta: Inválido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Usuário ativo?": {
+      "main": [
+        [
+          {
+            "node": "Atualizar Último Acesso",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resposta: Inativo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Atualizar Último Acesso": {
+      "main": [
+        [
+          {
+            "node": "Resposta: Sucesso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "description": "Endpoint de login: recebe { email, token }, valida no Supabase e retorna dados do usuario."
+  }
+}

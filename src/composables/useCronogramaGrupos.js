@@ -6,49 +6,32 @@ const agendamentos = ref([]);
 export function useCronogramaGrupos() {
 
   async function fetchAgendamentos() {
-    const { data, error } = await supabase
-      .from('cronograma')
-      .select(`
-        *,
-        mensagens_template (
-          nome_mensagem,
-          mensagens_passos (* )
-        ) 
-      `)
-      .order('dia_do_desafio', { ascending: true })
-      .order('hora_envio', { ascending: true });
-
-    if (error) {
+    try {
+      const { data, error } = await supabase
+        .from('cronograma')
+        .select('*, mensagens_template(nome_mensagem, mensagens_passos(*))')
+        .order('dia_do_desafio')
+        .order('hora_envio');
+      if (error) throw error;
+      agendamentos.value = (data || []).map(ag => ({
+        ...ag,
+        mensagens_template: ag.mensagens_template
+          ? {
+              ...ag.mensagens_template,
+              mensagens_passos: (ag.mensagens_template.mensagens_passos || [])
+                .sort((a, b) => a.ordem - b.ordem),
+            }
+          : null,
+      }));
+    } catch (error) {
       console.error('Erro ao buscar agendamentos:', error);
-      return;
     }
-    agendamentos.value = (data || []).map((item) => ({
-      ...item,
-      mensagens_template: item.mensagens_template
-        ? {
-            ...item.mensagens_template,
-            mensagens_passos: (item.mensagens_template.mensagens_passos || []).slice().sort(
-              (a, b) => (a.ordem || 0) - (b.ordem || 0)
-            ),
-          }
-        : null,
-    }));
   }
 
   async function criarAgendamento(novoAgendamento) {
-    const { data, error } = await supabase
-      .from('cronograma')
-      .insert(novoAgendamento)
-      .select();
-      
-    if (error) {
-      console.error('Erro ao criar agendamento:', error);
-      throw error;
-    }
-    
-    if (data && data.length > 0) {
-      await fetchAgendamentos(); 
-    }
+    const { error } = await supabase.from('cronograma').insert(novoAgendamento);
+    if (error) throw new Error(error.message);
+    await fetchAgendamentos();
   }
 
   async function atualizarStatusAgendamento(id, novoStatus) {
@@ -56,15 +39,9 @@ export function useCronogramaGrupos() {
       .from('cronograma')
       .update({ ativo: novoStatus })
       .eq('id_cronograma', id);
-
-    if (error) {
-      console.error('Erro ao atualizar status:', error);
-      return;
-    }
+    if (error) throw new Error(error.message);
     const item = agendamentos.value.find(ag => ag.id_cronograma === id);
-    if (item) {
-      item.ativo = novoStatus;
-    }
+    if (item) item.ativo = novoStatus;
   }
 
   async function atualizarAgendamento(id, dadosAtualizados) {
@@ -72,12 +49,7 @@ export function useCronogramaGrupos() {
       .from('cronograma')
       .update(dadosAtualizados)
       .eq('id_cronograma', id);
-
-    if (error) {
-      console.error('Erro ao atualizar agendamento:', error);
-      throw error;
-    }
-
+    if (error) throw new Error(error.message);
     await fetchAgendamentos();
   }
 
@@ -86,15 +58,8 @@ export function useCronogramaGrupos() {
       .from('cronograma')
       .delete()
       .eq('id_cronograma', id);
-
-    if (error) {
-      console.error('Erro ao excluir agendamento:', error);
-      throw error;
-    }
-
-    agendamentos.value = agendamentos.value.filter(
-      (agendamento) => agendamento.id_cronograma !== id
-    );
+    if (error) throw new Error(error.message);
+    agendamentos.value = agendamentos.value.filter(ag => ag.id_cronograma !== id);
   }
 
   return {
@@ -104,5 +69,5 @@ export function useCronogramaGrupos() {
     atualizarStatusAgendamento,
     atualizarAgendamento,
     deletarAgendamento,
-  }
+  };
 }

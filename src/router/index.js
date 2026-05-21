@@ -1,14 +1,25 @@
 import { createRouter, createWebHistory } from "vue-router";
-import BibliotecaMensagemNovo from "../components/desafios/BibliotecaMensagemNovo.vue"; // novo padrão (antigo removido)\n
-import CronogramaGrupos from "../components/desafios/CronogramaGrupos.vue";
-import Grupos from "../components/desafios/Grupos.vue";
+import BibliotecaMensagemNovo from "../components/pages/BibliotecaMensagemNovo.vue";
+import CronogramaGrupos from "../components/pages/CronogramaGrupos.vue";
+import Grupos from "../components/pages/Grupos.vue";
 import Dashboard from "../components/all/Dashboard.vue";
+import ParticipantesDashboard from "../components/all/ParticipantesDashboard.vue";
 import Login from "../components/Login.vue";
-import PaginaInicial from "../components/all/PaginaInicial.vue";
-import FaxinaGratis from "../components/desafios/FaxinaGratis.vue";
+import Configuracoes from "../components/all/Configuracoes.vue";
+import CriarGrupo from "../components/pages/CriarGrupo.vue";
+import Usuarios from "../components/all/Usuarios.vue";
+import Numeros from "../components/all/Numeros.vue";
+import AdminsPadrao from "../components/all/AdminsPadrao.vue";
+import ComoUsar from "../components/pages/ComoUsar.vue";
 import { useAuth } from "../composables/useAuth";
 
 const routes = [
+  {
+    path: '/',
+    name: 'Login',
+    component: Login,
+    meta: { guestOnly: true },
+  },
   {
     path: '/dashboard',
     name: 'Dashboard',
@@ -16,16 +27,9 @@ const routes = [
     meta: { requiresAuth: true },
   },
   {
-    path: '/mensagens',
-    name: 'BibliotecaMensagem',
-    component: BibliotecaMensagemNovo,
-    meta: { requiresAuth: true },
-  }, // nova biblioteca substitui a antiga
-
-  {
-    path: '/cronograma',
-    name: 'CronogramaGrupos',
-    component: CronogramaGrupos,
+    path: '/participantes',
+    name: 'ParticipantesDashboard',
+    component: ParticipantesDashboard,
     meta: { requiresAuth: true },
   },
   {
@@ -35,23 +39,53 @@ const routes = [
     meta: { requiresAuth: true },
   },
   {
-    path: '/pagina-inicial',
-    name: 'PaginaInicial',
-    component: PaginaInicial,
-    meta: {requiresAuth: true },
-  },
-  {
-    path: '/faxina-gratis',
-    name: 'FaxinaGratis',
-    component: FaxinaGratis,
+    path: '/grupos/novo',
+    name: 'CriarGrupo',
+    component: CriarGrupo,
     meta: { requiresAuth: true },
   },
   {
-    path: '/',
-    name: 'Login',
-    component: Login,
-    meta: { guestOnly: true },
-  }
+    path: '/mensagens',
+    name: 'BibliotecaMensagem',
+    component: BibliotecaMensagemNovo,
+    meta: { requiresAuth: true },
+  },
+  {
+    path: '/cronograma',
+    name: 'CronogramaGrupos',
+    component: CronogramaGrupos,
+    meta: { requiresAuth: true },
+  },
+  {
+    path: '/configuracoes',
+    name: 'Configuracoes',
+    component: Configuracoes,
+    meta: { requiresAuth: true },
+  },
+  {
+    path: '/usuarios',
+    name: 'Usuarios',
+    component: Usuarios,
+    meta: { requiresAuth: true, requiresSuperAdmin: true },
+  },
+  {
+    path: '/numeros',
+    name: 'Numeros',
+    component: Numeros,
+    meta: { requiresAuth: true },
+  },
+  {
+    path: '/admins-padrao',
+    name: 'AdminsPadrao',
+    component: AdminsPadrao,
+    meta: { requiresAuth: true },
+  },
+  {
+    path: '/como-usar',
+    name: 'ComoUsar',
+    component: ComoUsar,
+    meta: { requiresAuth: true },
+  },
 ]
 
 const router = createRouter({
@@ -64,6 +98,11 @@ router.beforeEach((to, from, next) => {
 
   if (to.meta?.requiresAuth && !auth.isAutenticado.value) {
     next({ name: 'Login', query: { redirect: to.fullPath } });
+    return;
+  }
+
+  if (to.meta?.requiresSuperAdmin && !auth.isSuperAdmin.value) {
+    next({ name: 'Dashboard' });
     return;
   }
 

@@ -1,0 +1,131 @@
+{
+  "name": "02 - Gestão de Usuários (Super Admin)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "usuarios",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "get-usuarios",
+      "name": "GET /usuarios",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 100]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "usuarios",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "post-usuarios",
+      "name": "POST /usuarios",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "httpMethod": "PUT",
+        "path": "usuarios/:id",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "put-usuario",
+      "name": "PUT /usuarios/:id",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 500]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id, nome, email, papel, ativo, criado_em, ultimo_acesso FROM usuarios ORDER BY criado_em DESC",
+        "options": {}
+      },
+      "id": "listar-usuarios",
+      "name": "Listar Usuários",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [480, 100],
+      "credentials": { "postgres": { "name": "Supabase Postgres" } }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO usuarios (nome, email, token, papel, ativo) VALUES ('{{ $json.body.nome }}', '{{ $json.body.email }}', '{{ $json.body.token }}', '{{ $json.body.papel ?? 'usuario' }}', true) RETURNING id, nome, email, papel, ativo",
+        "options": {}
+      },
+      "id": "criar-usuario",
+      "name": "Criar Usuário",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [480, 300],
+      "credentials": { "postgres": { "name": "Supabase Postgres" } }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE usuarios SET nome = COALESCE('{{ $json.body.nome }}', nome), ativo = COALESCE({{ $json.body.ativo }}, ativo), papel = COALESCE('{{ $json.body.papel }}', papel), token = COALESCE('{{ $json.body.token }}', token) WHERE id = '{{ $json.params.id }}' RETURNING id, nome, email, papel, ativo",
+        "options": {}
+      },
+      "id": "atualizar-usuario",
+      "name": "Atualizar Usuário",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [480, 500],
+      "credentials": { "postgres": { "name": "Supabase Postgres" } }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, data: $json }) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-lista",
+      "name": "Resposta: Lista",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [720, 100]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, data: $json[0] }) }}",
+        "options": { "responseCode": 201 }
+      },
+      "id": "resp-criado",
+      "name": "Resposta: Criado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [720, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, data: $json[0] }) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-atualizado",
+      "name": "Resposta: Atualizado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [720, 500]
+    }
+  ],
+  "connections": {
+    "GET /usuarios": { "main": [[{ "node": "Listar Usuários", "type": "main", "index": 0 }]] },
+    "POST /usuarios": { "main": [[{ "node": "Criar Usuário", "type": "main", "index": 0 }]] },
+    "PUT /usuarios/:id": { "main": [[{ "node": "Atualizar Usuário", "type": "main", "index": 0 }]] },
+    "Listar Usuários": { "main": [[{ "node": "Resposta: Lista", "type": "main", "index": 0 }]] },
+    "Criar Usuário": { "main": [[{ "node": "Resposta: Criado", "type": "main", "index": 0 }]] },
+    "Atualizar Usuário": { "main": [[{ "node": "Resposta: Atualizado", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "meta": {
+    "description": "CRUD de usuários para super-admin. Endpoints: GET /usuarios, POST /usuarios, PUT /usuarios/:id"
+  }
+}
